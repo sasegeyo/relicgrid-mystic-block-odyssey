@@ -1,5 +1,6 @@
 class_name GridBoard
 extends Control
+const BoardSim := preload("res://scripts/BoardSim.gd")
 ## 8x8 / 9x9 Izgara Tahtası: Object Pooling patlama düğümleri, 2 hamlelik Combo Grace,
 ## Bomba ilk tur koruması (skip_next_tick), Buz canı (*2/1) & buz-beyaz önizleme,
 ## Joker (+) çapraz temizleme, dalga patlamaları (distance * 0.035), Revive ve Kayıt/Yükleme.
@@ -62,6 +63,7 @@ var _pool_tile_tex: ImageTexture = null
 # Görsel animasyon durumları
 var _pulse_time: float = 0.0
 var _rng := RandomNumberGenerator.new()
+var _active_floating_labels: Array[Label] = []
 
 
 func _ready() -> void:
@@ -69,16 +71,22 @@ func _ready() -> void:
 	_pool_tile_tex = _build_tile_fx_texture(24)
 	resized.connect(_recalculate_metrics)
 	ThemeManager.theme_changed.connect(_on_theme_changed)
+	_ensure_static_layer()
 	_recalculate_metrics()
 
 
 func _on_theme_changed(_tid: String) -> void:
 	queue_redraw()
+	if _static_layer != null:
+		_static_sig = 0
+		_static_dirty = true
+		_static_layer.queue_redraw()
 
 
 func _process(delta: float) -> void:
 	_pulse_time += delta
 	var needs_redraw: bool = ghost_active or (active_booster != "") or not tutorial_cells.is_empty()
+	_ensure_static_layer()
 
 	for r in range(rows):
 		if r >= cells.size():
@@ -90,10 +98,14 @@ func _process(delta: float) -> void:
 			if anim_t < 1.0:
 				cell["pop_t"] = minf(1.0, anim_t + delta / 0.12)
 				needs_redraw = true
+				if float(cell["pop_t"]) >= 1.0:
+					_static_dirty = true  # animasyon bitti: taş sabit katmana geçer
 			var flash_t: float = float(cell.get("flash_t", 0.0))
 			if flash_t > 0.0:
 				cell["flash_t"] = maxf(0.0, flash_t - delta * 7.5)
 				needs_redraw = true
+				if float(cell["flash_t"]) <= 0.0:
+					_static_dirty = true
 			if bool(cell.get("occupied", false)):
 				var obs: int = int(cell.get("obstacle", 0))
 				if obs == LevelGenerator.ObstacleType.CURSED_SEAL or bool(cell.get("special_rune", false)):
@@ -101,6 +113,29 @@ func _process(delta: float) -> void:
 
 	if needs_redraw:
 		queue_redraw()
+	refresh_static_layer()
+
+
+## Tahta durumu değiştiyse sabit katmanı yeniden çizer (imza karşılaştırması).
+## Hücreleri hangi yoldan değiştirirse değiştirsin (yerleştirme, güçlendirici,
+## kayıt yükleme, test) bir sonraki karede yakalanır.
+func refresh_static_layer() -> bool:
+	if _static_layer == null:
+		return false
+	# Tahtayı değiştiren her fonksiyon _static_dirty koyar (ucuz yol). İmza ise
+	# emniyet ağı: dışarıdan doğrudan hücre yazan bir yol olursa en geç
+	# SIG_CHECK_FRAMES karede yakalanır. Her karede tam tarama yapılmaz.
+	_sig_frame += 1
+	if not _static_dirty and _sig_frame < SIG_CHECK_FRAMES:
+		return false
+	_sig_frame = 0
+	_static_dirty = false
+	var sig: int = _compute_static_sig()
+	if sig == _static_sig:
+		return false
+	_static_sig = sig
+	_static_layer.queue_redraw()
+	return true
 
 
 ## Öğretici: boş değilse parça sadece bu hücrelere bırakılabilir ve bu hücreler parlar.
@@ -116,6 +151,7 @@ func set_tutorial_cells(list: Array) -> void:
 
 ## Öğretici adımı için tahtaya hazır blok koyar. list: [[sütun, satır], ...]
 func add_tutorial_blocks(list: Array, pal: String = "jade") -> void:
+	_static_dirty = true
 	for p in list:
 		var c: int = int(p[0])
 		var r: int = int(p[1])
@@ -141,6 +177,7 @@ func _fits_tutorial(piece_data: Dictionary, anchor: Vector2i) -> bool:
 
 
 func setup_from_level(config: Dictionary) -> void:
+	_static_dirty = true
 	rows = int(config.get("rows", 8))
 	cols = int(config.get("cols", 8))
 	scoring_mode = str(config.get("scoring_mode", "standard"))
@@ -223,6 +260,7 @@ func _make_empty_cell(is_active: bool) -> Dictionary:
 func _recalculate_metrics() -> void:
 	if size.x <= 10.0 or size.y <= 10.0:
 		return
+	_static_dirty = true
 	var pad: float = 4.0
 	var avail_w: float = maxf(64.0, size.x - pad * 2.0)
 	var avail_h: float = maxf(64.0, size.y - pad * 2.0)
@@ -254,6 +292,12 @@ func get_cell_global_center(r: int, c: int) -> Vector2:
 
 func get_board_center_global() -> Vector2:
 	return get_global_transform() * (board_origin + board_pixel_size * 0.5)
+
+
+## Tahtanın (hücrelerin) ekrandaki gerçek dikdörtgeni; HUD ve bildirimler buna göre yerleşir.
+func get_board_global_rect() -> Rect2:
+	var xf: Transform2D = get_global_transform()
+	return Rect2(xf * board_origin, board_pixel_size * xf.get_scale())
 
 
 func get_occupied_count() -> int:
@@ -288,14 +332,41 @@ func _emit_combo_state() -> void:
 	combo_changed.emit(streak_count, get_remaining_grace_moves(), 3)
 
 
-func restore_combo_state(saved_streak: int, saved_moves_since_clear: int) -> void:
+func restore_combo_state(
+	saved_streak: int,
+	saved_moves_since_clear: int,
+	saved_round_had_clear: Variant = null,
+	saved_round_moves: int = 0,
+	saved_combo_paused: bool = false,
+	saved_combo_rescue_used: bool = false
+) -> void:
 	streak_count = maxi(0, saved_streak)
 	moves_since_clear = clampi(saved_moves_since_clear, 0, COMBO_GRACE_MAX)
-	round_had_clear = streak_count > 0
-	round_moves = 0
-	combo_paused = false
-	combo_rescue_used = false
+	round_had_clear = (streak_count > 0) if saved_round_had_clear == null else bool(saved_round_had_clear)
+	round_moves = maxi(0, saved_round_moves)
+	combo_paused = saved_combo_paused
+	combo_rescue_used = saved_combo_rescue_used
 	_emit_combo_state()
+
+
+func restore_fever_state(saved_charge: float, saved_moves_left: int) -> void:
+	fever_charge = clampf(saved_charge, 0.0, 1.0)
+	fever_moves_left = maxi(0, saved_moves_left)
+	fever_changed.emit(fever_charge, fever_moves_left)
+
+
+func export_rng_state() -> Dictionary:
+	return {
+		"seed": str(_rng.seed),
+		"state": str(_rng.state)
+	}
+
+
+func import_rng_state(d: Dictionary) -> void:
+	if d.has("seed") and str(d["seed"]) != "":
+		_rng.seed = str(d["seed"]).to_int()
+	if d.has("state") and str(d["state"]) != "":
+		_rng.state = str(d["state"]).to_int()
 
 
 # --- OBJECT POOLING (Blok Patlama Düğümleri) ---
@@ -409,6 +480,7 @@ func _try_execute_booster_at(r: int, c: int) -> void:
 
 
 func use_hammer_at(r: int, c: int) -> bool:
+	_static_dirty = true
 	if not _in_bounds(r, c) or not bool(cells[r][c]["active"]) or not bool(cells[r][c]["occupied"]):
 		AudioManager.play_invalid()
 		return false
@@ -439,6 +511,7 @@ func use_hammer_at(r: int, c: int) -> bool:
 
 
 func use_bomb_at(center_r: int, center_c: int) -> bool:
+	_static_dirty = true
 	if not _in_bounds(center_r, center_c) or not bool(cells[center_r][center_c]["active"]):
 		AudioManager.play_invalid()
 		return false
@@ -490,6 +563,7 @@ func use_bomb_at(center_r: int, center_c: int) -> bool:
 
 ## Revive (İkinci Şans): Merkez (2*radius+1)x(2*radius+1) alanı ve value <= 1 kalan kritik bombaları temizler.
 func clear_center_area(radius: int = 1) -> void:
+	_static_dirty = true
 	var cr: int = int(rows / 2)
 	var cc: int = int(cols / 2)
 	for r in range(maxi(0, cr - radius), mini(rows, cr + radius + 1)):
@@ -538,12 +612,14 @@ func export_occupied_cells() -> Array:
 					"block_value": block_val,
 					"rune_id": int(cell["rune_id"]),
 					"special_rune": bool(cell.get("special_rune", false)),
+					"lightning": bool(cell.get("lightning", false)),
 					"skip_next_tick": bool(cell.get("skip_next_tick", false))
 				})
 	return out
 
 
 func import_occupied_cells(saved_cells: Array) -> void:
+	_static_dirty = true
 	for r in range(rows):
 		for c in range(cols):
 			var was_active: bool = bool(cells[r][c]["active"])
@@ -572,6 +648,7 @@ func import_occupied_cells(saved_cells: Array) -> void:
 			"palette_id": str(item.get("color", "jade")),
 			"rune_id": int(item.get("rune_id", 0)),
 			"special_rune": bool(item.get("special_rune", false)),
+			"lightning": bool(item.get("lightning", false)),
 			"pop_t": 1.0,
 			"flash_t": 0.0
 		}
@@ -646,6 +723,7 @@ func get_remaining_obstacle_count() -> int:
 
 
 func update_hover_preview(piece_data: Dictionary, global_visual_center: Vector2) -> Dictionary:
+	_static_dirty = true
 	if piece_data.is_empty():
 		clear_ghost_preview()
 		return {"valid": false, "anchor": Vector2i(-1, -1)}
@@ -706,6 +784,7 @@ func update_hover_preview(piece_data: Dictionary, global_visual_center: Vector2)
 
 
 func clear_ghost_preview() -> void:
+	_static_dirty = true
 	if ghost_active or not ghost_clear_rows.is_empty() or not ghost_clear_cols.is_empty():
 		ghost_active = false
 		ghost_valid = false
@@ -755,6 +834,7 @@ func _simulate_completed_lines(piece_data: Dictionary, anchor: Vector2i) -> Dict
 
 
 func place_piece(piece_data: Dictionary, anchor: Vector2i) -> Dictionary:
+	_static_dirty = true
 	clear_ghost_preview()
 	if not can_place_piece(piece_data, anchor):
 		return {"placed": false}
@@ -813,40 +893,16 @@ func place_piece(piece_data: Dictionary, anchor: Vector2i) -> Dictionary:
 
 	AudioManager.play_place()
 
-	# Tamamlanan satır ve sütunları tespit et
-	var full_rows: Array[int] = []
-	var full_cols: Array[int] = []
-	for r in range(rows):
-		var active_cnt: int = 0
-		var all_occ: bool = true
-		for c in range(cols):
-			if not bool(cells[r][c]["active"]):
-				continue
-			active_cnt += 1
-			if not bool(cells[r][c]["occupied"]):
-				all_occ = false
-				break
-		if active_cnt > 0 and all_occ:
-			full_rows.append(r)
-
-	for c in range(cols):
-		var active_cnt: int = 0
-		var all_occ: bool = true
-		for r in range(rows):
-			if not bool(cells[r][c]["active"]):
-				continue
-			active_cnt += 1
-			if not bool(cells[r][c]["occupied"]):
-				all_occ = false
-				break
-		if active_cnt > 0 and all_occ:
-			full_cols.append(c)
-
-	var lines_count: int = full_rows.size() + full_cols.size()
-	var obstacles_broken: int = 0
-	var obstacles_damaged: int = 0
+	# Tamamlanan satır/sütun, yıldırım, engel/komşu hasarı ve Fever ek temizlemeleri ortak saf simülatörden hesaplanır
+	var sim_state: Dictionary = BoardSim.snapshot_from_board(self)
+	var sim_res: Dictionary = BoardSim.resolve_clears(sim_state)
+	var full_rows: Array = sim_res["full_rows"]
+	var full_cols: Array = sim_res["full_cols"]
+	var lines_count: int = int(sim_res["lines_count"])
+	var obstacles_broken: int = int(sim_res["obstacles_broken"])
+	var obstacles_damaged: int = int(sim_res["obstacles_damaged"])
 	var special_runes_cleared: int = 0
-	var ice_cracked_any: bool = false
+	var ice_cracked_any: bool = bool(sim_res["ice_cracked_any"])
 
 	var wave_origin: Vector2 = Vector2(float(anchor.x), float(anchor.y))
 
@@ -865,123 +921,71 @@ func place_piece(piece_data: Dictionary, anchor: Vector2i) -> Dictionary:
 		for r in full_rows:
 			var r_center: Vector2 = get_global_transform() * Vector2(
 				board_origin.x + board_pixel_size.x * 0.5,
-				get_cell_rect(r, 0).get_center().y
+				get_cell_rect(int(r), 0).get_center().y
 			)
 			JuicyEffectsManager.flash_line(r_center, Vector2(board_pixel_size.x, cell_size * 0.72), COLOR_GOLD_GLOW)
 		for c in full_cols:
 			var c_center: Vector2 = get_global_transform() * Vector2(
-				get_cell_rect(0, c).get_center().x,
+				get_cell_rect(0, int(c)).get_center().x,
 				board_origin.y + board_pixel_size.y * 0.5
 			)
 			JuicyEffectsManager.flash_line(c_center, Vector2(cell_size * 0.72, board_pixel_size.y), COLOR_GOLD_GLOW)
 
-		var line_cells_map: Dictionary = {}
-		for r in full_rows:
-			for c in range(cols):
-				if bool(cells[r][c]["active"]) and bool(cells[r][c]["occupied"]):
-					line_cells_map[Vector2i(c, r)] = true
-		for c in full_cols:
-			for r in range(rows):
-				if bool(cells[r][c]["active"]) and bool(cells[r][c]["occupied"]):
-					line_cells_map[Vector2i(c, r)] = true
-
-		# Sürpriz YILDIRIM bloğu patlarsa bulunduğu hem satırı hem sütunu (+) komple havaya uçurur!
-		var lightning_hits: Array[Vector2i] = []
-		for coord_v in line_cells_map.keys():
-			var lc: Vector2i = coord_v
-			if bool(cells[lc.y][lc.x].get("lightning", false)):
-				lightning_hits.append(lc)
-		for lc in lightning_hits:
-			var r_center: Vector2 = get_global_transform() * Vector2(board_origin.x + board_pixel_size.x * 0.5, get_cell_rect(lc.y, 0).get_center().y)
-			var c_center: Vector2 = get_global_transform() * Vector2(get_cell_rect(0, lc.x).get_center().x, board_origin.y + board_pixel_size.y * 0.5)
+		for lc in sim_res["lightning_hits"]:
+			var lcv: Vector2i = lc
+			var r_center: Vector2 = get_global_transform() * Vector2(board_origin.x + board_pixel_size.x * 0.5, get_cell_rect(lcv.y, 0).get_center().y)
+			var c_center: Vector2 = get_global_transform() * Vector2(get_cell_rect(0, lcv.x).get_center().x, board_origin.y + board_pixel_size.y * 0.5)
 			JuicyEffectsManager.flash_line(r_center, Vector2(board_pixel_size.x, cell_size * 0.85), Color("#38BDF8"))
 			JuicyEffectsManager.flash_line(c_center, Vector2(cell_size * 0.85, board_pixel_size.y), Color("#38BDF8"))
-			for cc in range(cols):
-				if bool(cells[lc.y][cc]["active"]) and bool(cells[lc.y][cc]["occupied"]):
-					line_cells_map[Vector2i(cc, lc.y)] = true
-			for rr in range(rows):
-				if bool(cells[rr][lc.x]["active"]) and bool(cells[rr][lc.x]["occupied"]):
-					line_cells_map[Vector2i(lc.x, rr)] = true
 
-		var cleared_normal_positions: Array[Vector2i] = []
-		var handled_cracked: Dictionary = {}
-
-		for coord_var in line_cells_map.keys():
+		for coord_var in sim_res["cleared_cells"]:
 			var coord: Vector2i = coord_var
 			var cell: Dictionary = cells[coord.y][coord.x]
-			if not bool(cell["occupied"]):
-				continue
 			var obs: int = int(cell["obstacle"])
 			var wave_delay: float = Vector2(coord).distance_to(wave_origin) * 0.032
-
 			if obs == LevelGenerator.ObstacleType.NONE:
 				var burst_col: Color = COLOR_GOLD_GLOW if bool(cell.get("special_rune", false)) else PieceLibrary.get_palette(str(cell["palette_id"]))["highlight"]
 				if bool(cell.get("special_rune", false)):
 					special_runes_cleared += 1
 				_spawn_pooled_wave_pop(coord.y, coord.x, burst_col, wave_delay)
-				cells[coord.y][coord.x] = _make_empty_cell(true)
-				cleared_normal_positions.append(coord)
-
 			elif obs == LevelGenerator.ObstacleType.FROZEN_RELIC:
-				var layers: int = int(cell["ice_layers"])
-				if layers > 1:
-					# Buz çatlar, canı 1'e iner (tamamen silinmez)
-					cell["ice_layers"] = layers - 1
-					cell["flash_t"] = 1.0
-					cell["pop_t"] = 0.25
-					obstacles_damaged += 1
-					ice_cracked_any = true
-					JuicyEffectsManager.burst_at(get_cell_global_center(coord.y, coord.x), Color("#BAE6FD"), 10)
-				else:
-					# Son buz katmanı kırılır ve taş temizlenir
-					cell["ice_layers"] = 0
-					cell["obstacle"] = LevelGenerator.ObstacleType.NONE
-					cells[coord.y][coord.x] = _make_empty_cell(true)
-					obstacles_broken += 1
-					obstacles_damaged += 1
-					ice_cracked_any = true
-					cleared_normal_positions.append(coord)
-					_spawn_pooled_wave_pop(coord.y, coord.x, Color("#93C5FD"), wave_delay)
-
+				_spawn_pooled_wave_pop(coord.y, coord.x, Color("#93C5FD"), wave_delay)
 			elif obs == LevelGenerator.ObstacleType.CRACKED_STONE:
-				handled_cracked[coord] = true
-				cell["hp"] = int(cell["hp"]) - 1
-				obstacles_damaged += 1
-				if int(cell["hp"]) <= 0:
-					cells[coord.y][coord.x] = _make_empty_cell(true)
-					obstacles_broken += 1
-					cleared_normal_positions.append(coord)
-					_spawn_pooled_wave_pop(coord.y, coord.x, Color("#D6C7AE"), wave_delay)
-				else:
-					cell["flash_t"] = 1.0
-					cell["pop_t"] = 0.3
-					JuicyEffectsManager.burst_at(get_cell_global_center(coord.y, coord.x), Color("#F59E0B"), 8)
-
+				_spawn_pooled_wave_pop(coord.y, coord.x, Color("#D6C7AE"), wave_delay)
 			elif obs == LevelGenerator.ObstacleType.CURSED_SEAL:
-				cells[coord.y][coord.x] = _make_empty_cell(true)
-				obstacles_broken += 1
-				cleared_normal_positions.append(coord)
 				_spawn_pooled_wave_pop(coord.y, coord.x, Color("#C084FC"), wave_delay)
+			cells[coord.y][coord.x] = _make_empty_cell(true)
 
-		var dirs: Array[Vector2i] = [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]
-		for clr_pos in cleared_normal_positions:
-			for d in dirs:
-				var nb: Vector2i = clr_pos + d
-				if not _in_bounds(nb.y, nb.x) or handled_cracked.has(nb):
-					continue
-				var nb_cell: Dictionary = cells[nb.y][nb.x]
-				if bool(nb_cell["occupied"]) and int(nb_cell["obstacle"]) == LevelGenerator.ObstacleType.CRACKED_STONE:
-					handled_cracked[nb] = true
-					nb_cell["hp"] = int(nb_cell["hp"]) - 1
-					obstacles_damaged += 1
-					if int(nb_cell["hp"]) <= 0:
-						cells[nb.y][nb.x] = _make_empty_cell(true)
-						obstacles_broken += 1
-						_spawn_pooled_wave_pop(nb.y, nb.x, Color("#D6C7AE"), 0.05)
-					else:
-						nb_cell["flash_t"] = 1.0
-						nb_cell["pop_t"] = 0.35
-						JuicyEffectsManager.burst_at(get_cell_global_center(nb.y, nb.x), Color("#FDE68A"), 8)
+		var sim_hp: PackedByteArray = sim_state["hp"]
+		var sim_ice: PackedByteArray = sim_state["ice"]
+		for coord_var in sim_res["damaged_cells"]:
+			var coord: Vector2i = coord_var
+			var cell: Dictionary = cells[coord.y][coord.x]
+			var obs: int = int(cell["obstacle"])
+			var cidx: int = coord.y * cols + coord.x
+			if obs == LevelGenerator.ObstacleType.FROZEN_RELIC:
+				cell["ice_layers"] = int(sim_ice[cidx])
+				cell["flash_t"] = 1.0
+				cell["pop_t"] = 0.25
+				JuicyEffectsManager.burst_at(get_cell_global_center(coord.y, coord.x), Color("#BAE6FD"), 10)
+			elif obs == LevelGenerator.ObstacleType.CRACKED_STONE:
+				cell["hp"] = int(sim_hp[cidx])
+				cell["flash_t"] = 1.0
+				cell["pop_t"] = 0.3
+				JuicyEffectsManager.burst_at(get_cell_global_center(coord.y, coord.x), Color("#F59E0B"), 8)
+
+		for nb_var in sim_res["neighbor_cleared"]:
+			var nb: Vector2i = nb_var
+			cells[nb.y][nb.x] = _make_empty_cell(true)
+			_spawn_pooled_wave_pop(nb.y, nb.x, Color("#D6C7AE"), 0.05)
+
+		for nb_var in sim_res["neighbor_damaged"]:
+			var nb: Vector2i = nb_var
+			var nb_cell: Dictionary = cells[nb.y][nb.x]
+			nb_cell["hp"] = int(sim_hp[nb.y * cols + nb.x])
+			nb_cell["flash_t"] = 1.0
+			nb_cell["pop_t"] = 0.35
+			JuicyEffectsManager.burst_at(get_cell_global_center(nb.y, nb.x), Color("#FDE68A"), 8)
 	else:
 		# Duraklamış kombo: yeni turun ilk taşı temizlemediyse kombo biter
 		if combo_paused and round_moves == 0:
@@ -1006,7 +1010,7 @@ func place_piece(piece_data: Dictionary, anchor: Vector2i) -> Dictionary:
 
 	if scoring_mode == LevelGenerator.MODE_NORMAL_ENDLESS:
 		if lines_count > 0 and streak_count >= 2:
-			streak_mult = minf(6.0, 1.0 + float(streak_count - 1) * 0.45)
+			streak_mult = _endless_streak_mult(streak_count)
 		var line_pts: int = int(round(float(lines_count * 100) * combo_factor * streak_mult))
 		total_gained = place_pts + line_pts
 	elif scoring_mode == LevelGenerator.MODE_SPECIAL_ENDLESS:
@@ -1014,7 +1018,7 @@ func place_piece(piece_data: Dictionary, anchor: Vector2i) -> Dictionary:
 		var obs_pts: float = float(obstacles_broken * 150 + (obstacles_damaged - obstacles_broken) * 35)
 		var spec_pts: float = float(special_runes_cleared * 250)
 		if lines_count > 0 and streak_count >= 2:
-			streak_mult = minf(6.0, 1.0 + float(streak_count - 1) * 0.45)
+			streak_mult = minf(4.0, _endless_streak_mult(streak_count))
 		total_gained = place_pts + int(round((base_clear + obs_pts + spec_pts) * streak_mult))
 	else:
 		if lines_count > 0 and streak_count >= 2:
@@ -1024,25 +1028,19 @@ func place_piece(piece_data: Dictionary, anchor: Vector2i) -> Dictionary:
 		total_gained = place_pts + line_pts_std + obs_pts_std
 
 	# FEVER / ATEŞ MODU: 2x puan + her temizlemede 2 ekstra blok zincirleme patlar!
-	var was_fever: bool = (fever_moves_left > 0)
+	var was_fever: bool = bool(sim_res["was_fever"])
 	var fever_activated: bool = false
 	if was_fever:
 		total_gained *= 2
-		if lines_count > 0:
-			var extras: Array[Vector2i] = []
-			for rr in range(rows):
-				for cc in range(cols):
-					if bool(cells[rr][cc]["occupied"]) and int(cells[rr][cc]["obstacle"]) == LevelGenerator.ObstacleType.NONE:
-						extras.append(Vector2i(cc, rr))
-			extras.shuffle()
-			for k in range(mini(2, extras.size())):
-				var ep: Vector2i = extras[k]
-				_spawn_pooled_wave_pop(ep.y, ep.x, Color("#FDE047"), 0.0)
-				cells[ep.y][ep.x] = _make_empty_cell(true)
-		fever_moves_left = maxi(0, fever_moves_left - 1)
+		for ep_var in sim_res["fever_extras"]:
+			var ep: Vector2i = ep_var
+			_spawn_pooled_wave_pop(ep.y, ep.x, Color("#FDE047"), 0.0)
+			cells[ep.y][ep.x] = _make_empty_cell(true)
+		fever_moves_left = int(sim_state["fever_moves_left"])
 		fever_charge = float(fever_moves_left) / 5.0
 	elif lines_count > 0:
-		fever_charge = minf(1.0, fever_charge + 0.20 * float(lines_count) + (0.08 if streak_count >= 2 else 0.0))
+		var per_line: float = float(AnalyticsManager.ab_value("fever_charge", 0.15))
+		fever_charge = minf(1.0, fever_charge + per_line * float(lines_count) + (per_line * 0.4 if streak_count >= 2 else 0.0))
 		if fever_charge >= 1.0:
 			fever_moves_left = 5
 			fever_activated = true
@@ -1051,7 +1049,8 @@ func place_piece(piece_data: Dictionary, anchor: Vector2i) -> Dictionary:
 
 	var coins_gained: int = 0
 	if lines_count > 0:
-		coins_gained = lines_count * 4 + maxi(0, lines_count - 1) * 3 + obstacles_broken * 3 + special_runes_cleared * 6
+		# Oyun içi altın (eskiden satır başı 4: çok oynayan oyuncuda günlük gelirin en büyük kalemiydi)
+		coins_gained = lines_count * 2 + maxi(0, lines_count - 1) * 2 + obstacles_broken * 2 + special_runes_cleared * 4
 		if was_fever:
 			coins_gained *= 2
 
@@ -1103,6 +1102,12 @@ func place_piece(piece_data: Dictionary, anchor: Vector2i) -> Dictionary:
 	}
 	board_resolved.emit(summary)
 	return summary
+
+
+## Sonsuz modlarda tur kombosu çarpanı (A/B: combo_curve = [artış, tavan]).
+func _endless_streak_mult(streak_count: int) -> float:
+	var curve: Array = AnalyticsManager.ab_value("combo_curve", [0.25, 4.0])
+	return minf(float(curve[1]), 1.0 + float(streak_count - 1) * float(curve[0]))
 
 
 func _combo_multiplier_for_lines(lines_count: int) -> float:
@@ -1169,6 +1174,7 @@ func get_combo_finisher_shapes(shape_pool: Array[Dictionary]) -> Dictionary:
 
 
 func _spawn_dynamic_special_tile() -> void:
+	_static_dirty = true
 	var empties: Array[Vector2i] = []
 	for r in range(rows):
 		for c in range(cols):
@@ -1214,6 +1220,7 @@ func _spawn_dynamic_special_tile() -> void:
 
 ## Bomba / Lanetli Mühür sayacı: skip_next_tick == true ise ilk turda azalmaz!
 func _tick_cursed_seals() -> int:
+	_static_dirty = true
 	var seals: Array[Vector2i] = []
 	var empty_active_total: int = 0
 	for r in range(rows):
@@ -1289,6 +1296,26 @@ func _compute_piece_visual_center(coords: Array[Vector2i]) -> Vector2:
 
 
 func _spawn_floating_text(text_val: String, pos: Vector2, col: Color, font_sz: int) -> void:
+	# Süresi dolmuş etiketleri temizle
+	var alive: Array[Label] = []
+	for prev in _active_floating_labels:
+		if is_instance_valid(prev) and not prev.is_queued_for_deletion():
+			alive.append(prev)
+	_active_floating_labels = alive
+
+	var target_pos: Vector2 = pos - Vector2(130, 22)
+	# Çakışma önleme: yakın konumda aktif uçan yazı varsa yukarı kaydır
+	for _pass in range(6):
+		var overlaps: bool = false
+		for prev in _active_floating_labels:
+			if absf(prev.position.y - target_pos.y) < 38.0 and absf(prev.position.x - target_pos.x) < 130.0:
+				target_pos.y -= 40.0
+				overlaps = true
+				break
+		if not overlaps:
+			break
+	target_pos.y = maxf(4.0, target_pos.y)
+
 	var lbl := Label.new()
 	lbl.text = text_val
 	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -1297,23 +1324,89 @@ func _spawn_floating_text(text_val: String, pos: Vector2, col: Color, font_sz: i
 	lbl.add_theme_color_override("font_outline_color", Color("#06100C"))
 	lbl.add_theme_constant_override("outline_size", 6)
 	lbl.size = Vector2(260, 44)
-	lbl.position = pos - Vector2(130, 22)
+	lbl.position = target_pos
 	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	lbl.z_index = 20
 	add_child(lbl)
+	_active_floating_labels.append(lbl)
 
 	if is_inside_tree():
 		var tw := create_tween()
 		tw.set_parallel(true)
 		tw.tween_property(lbl, "position:y", lbl.position.y - 52.0, 0.72).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 		tw.tween_property(lbl, "modulate:a", 0.0, 0.72).set_delay(0.16)
-		tw.chain().tween_callback(lbl.queue_free)
+		tw.chain().tween_callback(func() -> void:
+			_active_floating_labels.erase(lbl)
+			if is_instance_valid(lbl):
+				lbl.queue_free()
+		)
 
 
-func _draw() -> void:
-	if cells.is_empty():
+## --- Çizim iki katmanda (performans) ---
+## Sabit katman (_static_layer, ebeveynin arkasında): çerçeve, boş hücreler ve
+## hareketsiz taşlar. Sadece tahta durumu değişince yeniden çizilir (imza ile).
+## Hareketli katman (bu düğümün _draw'ı): animasyonlu/parlayan taşlar, hayalet
+## önizleme, satır parıltısı, auralar. Sürükleme sırasında sadece bu çizilir.
+var _static_layer: Control = null
+var _static_sig: int = 0
+var _static_dirty: bool = true
+var _sig_frame: int = 0
+const SIG_CHECK_FRAMES: int = 15
+
+
+func _ensure_static_layer() -> void:
+	if _static_layer != null:
 		return
+	_static_layer = Control.new()
+	_static_layer.name = "StaticBoardLayer"
+	_static_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_static_layer.show_behind_parent = true
+	_static_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_static_layer.draw.connect(_draw_static)
+	add_child(_static_layer)
+	move_child(_static_layer, 0)
 
+
+## Bu hücre her karede değişebilir mi? (animasyon, nabız, önizleme)
+func _is_dynamic_cell(r: int, c: int, cell: Dictionary) -> bool:
+	if not bool(cell["active"]) or not bool(cell["occupied"]):
+		return false
+	if float(cell.get("pop_t", 1.0)) < 1.0 or float(cell.get("flash_t", 0.0)) > 0.0:
+		return true
+	if bool(cell.get("lightning", false)) or bool(cell.get("special_rune", false)):
+		return true
+	if int(cell.get("obstacle", 0)) == LevelGenerator.ObstacleType.CURSED_SEAL:
+		return true
+	return ghost_clear_rows.has(r) or ghost_clear_cols.has(c)
+
+
+## Sabit katmanın imzası: değişirse sabit katman yeniden çizilir.
+func _compute_static_sig() -> int:
+	var h: int = rows * 131 + cols * 7 + int(cell_size * 10.0) + int(board_origin.x) * 3 + int(board_origin.y) * 5
+	h = h * 31 + hash(str(GameState.active_theme)) + (1 if ThemeManager.dark_mode else 0) * 17 + hash(ThemeManager.appearance_mode)
+	h = h * 31 + (1 if ThemeManager.colorblind_mode else 0)
+	for r in range(rows):
+		if r >= cells.size():
+			break
+		var row_arr: Array = cells[r]
+		for c in range(cols):
+			var cell: Dictionary = row_arr[c]
+			var v: int = (1 if bool(cell["active"]) else 0) | ((1 if bool(cell["occupied"]) else 0) << 1)
+			if bool(cell["occupied"]):
+				v |= (int(cell.get("obstacle", 0)) & 7) << 2
+				v |= (int(cell.get("hp", 0)) & 15) << 5
+				v |= (int(cell.get("ice_layers", 0)) & 15) << 9
+				v |= (int(cell.get("rune_id", 0)) & 255) << 13
+				v |= (1 if _is_dynamic_cell(r, c, cell) else 0) << 21
+				v ^= hash(str(cell.get("palette_id", ""))) & 0x7FFFFF
+			h = (h * 1000003) ^ v
+	return h
+
+
+func _draw_static() -> void:
+	if cells.is_empty() or _static_layer == null:
+		return
+	var canvas: Control = _static_layer
 	var td: Dictionary = ThemeManager.get_theme_data()
 	var c_frame_bg: Color = td["card_dark"]
 	var c_frame_border: Color = td["border_gold"]
@@ -1331,16 +1424,14 @@ func _draw() -> void:
 	if clay:
 		# Hamur tepsi: yuvarlak köşeli, altında kalın koyu taban
 		var tray_r: Rect2 = frame_rect.grow(6.0)
-		PieceLibrary._round_rect(self, Rect2(tray_r.position + Vector2(0, 6), tray_r.size), c_frame_bg.darkened(0.12), 22.0)
-		PieceLibrary._round_rect(self, tray_r, c_frame_bg, 22.0)
+		PieceLibrary._round_rect(canvas, Rect2(tray_r.position + Vector2(0, 6), tray_r.size), c_frame_bg.darkened(0.12), 22.0)
+		PieceLibrary._round_rect(canvas, tray_r, c_frame_bg, 22.0)
 	else:
-		draw_rect(frame_rect, c_frame_bg, true)
+		canvas.draw_rect(frame_rect, c_frame_bg, true)
 	# Hafif iç gölge + ince 3px kenarlık (kalın çerçeve ve köşe süsleri kaldırıldı)
 	if not clay:
-		draw_rect(Rect2(frame_rect.position + Vector2(2.0, 2.0), Vector2(frame_rect.size.x - 4.0, 5.0)), Color(0, 0, 0, 0.28), true)
-		draw_rect(frame_rect, td["border_stone"].lerp(c_frame_border, 0.30), false, 3.0)
-
-	var gold_wave: float = 0.5 + 0.5 * sin(_pulse_time * 7.5)
+		canvas.draw_rect(Rect2(frame_rect.position + Vector2(2.0, 2.0), Vector2(frame_rect.size.x - 4.0, 5.0)), Color(0, 0, 0, 0.28), true)
+		canvas.draw_rect(frame_rect, td["border_stone"].lerp(c_frame_border, 0.30), false, 3.0)
 
 	for r in range(rows):
 		for c in range(cols):
@@ -1348,49 +1439,76 @@ func _draw() -> void:
 			var cell: Dictionary = cells[r][c]
 
 			if not bool(cell["active"]):
-				draw_rect(rect.grow(-1.0), c_void, true)
+				canvas.draw_rect(rect.grow(-1.0), c_void, true)
 				continue
 
 			var base_col: Color = c_empty_a if ((r + c) % 2 == 0) else c_empty_b
 			if clay:
 				# Yuvarlak cep: üstte ince gölge (içe basık görünüm)
 				var crad: float = rect.size.x * 0.24
-				PieceLibrary._round_rect(self, rect.grow(-1.0), c_stroke, crad)
-				PieceLibrary._round_rect(self, Rect2(rect.position + Vector2(1.0, 3.0), rect.size - Vector2(2.0, 4.0)), base_col, crad)
+				PieceLibrary._round_rect(canvas, rect.grow(-1.0), c_stroke, crad)
+				PieceLibrary._round_rect(canvas, Rect2(rect.position + Vector2(1.0, 3.0), rect.size - Vector2(2.0, 4.0)), base_col, crad)
 			else:
-				draw_rect(rect, base_col, true)
-				draw_rect(rect, Color(c_stroke.r, c_stroke.g, c_stroke.b, 0.45), false, 1.0)
+				canvas.draw_rect(rect, base_col, true)
+				canvas.draw_rect(rect, Color(c_stroke.r, c_stroke.g, c_stroke.b, 0.45), false, 1.0)
 
-			if bool(cell["occupied"]):
-				var pop_t: float = float(cell.get("pop_t", 1.0))
-				var tile_rect: Rect2 = rect
-				# Tek temiz 0.12sn Hamur Squash & Stretch eğrisi
-				if pop_t < 1.0:
-					var sq: float = sin(pop_t * PI)
-					var sx: float = 1.0 + sq * 0.16
-					var sy: float = 1.0 - sq * 0.12
-					var nsz := Vector2(tile_rect.size.x * sx, tile_rect.size.y * sy)
-					tile_rect = Rect2(tile_rect.get_center() - nsz * 0.5, nsz)
-				var in_clear_preview: bool = ghost_clear_rows.has(r) or ghost_clear_cols.has(c)
-				if in_clear_preview:
-					tile_rect = _scaled_rect(tile_rect, 1.0 + 0.055 * gold_wave)
-				var glow_amt: float = (0.70 + 0.30 * gold_wave) if in_clear_preview else float(cell.get("flash_t", 0.0))
-				var preview_pal: String = str(ghost_piece.get("palette_id", "")) if (in_clear_preview and ghost_active and ghost_valid and not ghost_piece.is_empty()) else ""
-				_draw_occupied_cell(tile_rect, cell, glow_amt, in_clear_preview, preview_pal)
-				# Sürpriz YILDIRIM Süper Bloğu çizimi
-				if bool(cell.get("lightning", false)):
-					var lc: Vector2 = tile_rect.get_center()
-					var lr: float = tile_rect.size.x * 0.28
-					var bolt := PackedVector2Array([
-						lc + Vector2(lr * 0.15, -lr),
-						lc + Vector2(-lr * 0.55, lr * 0.05),
-						lc + Vector2(lr * 0.05, lr * 0.05),
-						lc + Vector2(-lr * 0.15, lr),
-						lc + Vector2(lr * 0.55, -lr * 0.05),
-						lc + Vector2(-lr * 0.05, -lr * 0.05)
-					])
-					draw_circle(lc, lr * 1.15, Color(0.22, 0.74, 0.97, 0.28 + 0.18 * gold_wave))
-					draw_colored_polygon(bolt, Color("#FEF08A"))
+			if bool(cell["occupied"]) and not _is_dynamic_cell(r, c, cell):
+				_draw_target = canvas
+				_draw_occupied_cell(rect, cell, 0.0, false, "")
+				_draw_target = self
+
+
+## _draw_occupied_cell ve yardımcıları hangi tuvale çizsin (sabit katman ya da bu düğüm).
+var _draw_target: CanvasItem = self
+
+
+func _draw() -> void:
+	if cells.is_empty():
+		return
+
+	var outer_pad: float = 4.0
+	var frame_rect := Rect2(
+		board_origin - Vector2(outer_pad, outer_pad),
+		board_pixel_size + Vector2(outer_pad * 2.0, outer_pad * 2.0)
+	)
+	var gold_wave: float = 0.5 + 0.5 * sin(_pulse_time * 7.5)
+
+	# Sadece hareketli taşlar burada (diğerleri sabit katmanda)
+	for r in range(rows):
+		for c in range(cols):
+			var cell: Dictionary = cells[r][c]
+			if not _is_dynamic_cell(r, c, cell):
+				continue
+			var rect: Rect2 = get_cell_rect(r, c)
+			var pop_t: float = float(cell.get("pop_t", 1.0))
+			var tile_rect: Rect2 = rect
+			# Tek temiz 0.12sn Hamur Squash & Stretch eğrisi
+			if pop_t < 1.0:
+				var sq: float = sin(pop_t * PI)
+				var sx: float = 1.0 + sq * 0.16
+				var sy: float = 1.0 - sq * 0.12
+				var nsz := Vector2(tile_rect.size.x * sx, tile_rect.size.y * sy)
+				tile_rect = Rect2(tile_rect.get_center() - nsz * 0.5, nsz)
+			var in_clear_preview: bool = ghost_clear_rows.has(r) or ghost_clear_cols.has(c)
+			if in_clear_preview:
+				tile_rect = _scaled_rect(tile_rect, 1.0 + 0.055 * gold_wave)
+			var glow_amt: float = (0.70 + 0.30 * gold_wave) if in_clear_preview else float(cell.get("flash_t", 0.0))
+			var preview_pal: String = str(ghost_piece.get("palette_id", "")) if (in_clear_preview and ghost_active and ghost_valid and not ghost_piece.is_empty()) else ""
+			_draw_occupied_cell(tile_rect, cell, glow_amt, in_clear_preview, preview_pal)
+			# Sürpriz YILDIRIM Süper Bloğu çizimi
+			if bool(cell.get("lightning", false)):
+				var lc: Vector2 = tile_rect.get_center()
+				var lr: float = tile_rect.size.x * 0.28
+				var bolt := PackedVector2Array([
+					lc + Vector2(lr * 0.15, -lr),
+					lc + Vector2(-lr * 0.55, lr * 0.05),
+					lc + Vector2(lr * 0.05, lr * 0.05),
+					lc + Vector2(-lr * 0.15, lr),
+					lc + Vector2(lr * 0.55, -lr * 0.05),
+					lc + Vector2(-lr * 0.05, -lr * 0.05)
+				])
+				draw_circle(lc, lr * 1.15, Color(0.22, 0.74, 0.97, 0.28 + 0.18 * gold_wave))
+				draw_colored_polygon(bolt, Color("#FEF08A"))
 
 	# Hayalet Önizleme
 	if ghost_active and ghost_valid and not ghost_piece.is_empty():
@@ -1456,11 +1574,11 @@ func _draw_occupied_cell(rect: Rect2, cell: Dictionary, glow_amt: float, in_prev
 	match obs:
 		LevelGenerator.ObstacleType.NONE:
 			var spec_pulse: float = (0.4 + 0.5 * (0.5 + 0.5 * sin(_pulse_time * 5.0))) if is_spec else glow_amt
-			PieceLibrary.draw_relic_tile(self, rect, pal_id, rune_id, 1.0, maxf(glow_amt, spec_pulse), is_spec)
+			PieceLibrary.draw_relic_tile(_draw_target, rect, pal_id, rune_id, 1.0, maxf(glow_amt, spec_pulse), is_spec)
 		LevelGenerator.ObstacleType.CRACKED_STONE:
 			_draw_cracked_stone(rect, int(cell["hp"]), glow_amt)
 		LevelGenerator.ObstacleType.FROZEN_RELIC:
-			PieceLibrary.draw_relic_tile(self, rect, pal_id, rune_id, 1.0, glow_amt)
+			PieceLibrary.draw_relic_tile(_draw_target, rect, pal_id, rune_id, 1.0, glow_amt)
 			_draw_frozen_overlay(rect, int(cell["ice_layers"]), glow_amt, in_preview)
 		LevelGenerator.ObstacleType.CURSED_SEAL:
 			_draw_cursed_seal(rect, int(cell["curse_timer"]), glow_amt)
@@ -1470,23 +1588,23 @@ func _draw_cracked_stone(rect: Rect2, hp: int, glow_amt: float) -> void:
 	var stone_dark := Color("#38332C")
 	var stone_mid := Color("#5C5346") if hp >= 2 else Color("#4F463B")
 	var stone_hi := Color("#9E907A")
-	draw_rect(rect, stone_dark, true)
-	draw_rect(Rect2(rect.position + Vector2(2, 2), rect.size - Vector2(4, 6)), stone_mid, true)
-	draw_rect(rect.grow(-1.0), stone_hi.lerp(COLOR_GOLD_GLOW, glow_amt), false, 2.0)
+	_draw_target.draw_rect(rect, stone_dark, true)
+	_draw_target.draw_rect(Rect2(rect.position + Vector2(2, 2), rect.size - Vector2(4, 6)), stone_mid, true)
+	_draw_target.draw_rect(rect.grow(-1.0), stone_hi.lerp(COLOR_GOLD_GLOW, glow_amt), false, 2.0)
 
 	var c: Vector2 = rect.get_center()
 	var s: float = rect.size.x * 0.36
 	var crack_col: Color = Color("#1B1714") if hp >= 2 else Color("#F59E0B")
 	var crack_w: float = 2.0 if hp >= 2 else 2.6
 
-	draw_line(c + Vector2(-s * 0.8, -s * 0.7), c + Vector2(-s * 0.1, -s * 0.05), crack_col, crack_w, true)
-	draw_line(c + Vector2(-s * 0.1, -s * 0.05), c + Vector2(s * 0.75, s * 0.65), crack_col, crack_w, true)
+	_draw_target.draw_line(c + Vector2(-s * 0.8, -s * 0.7), c + Vector2(-s * 0.1, -s * 0.05), crack_col, crack_w, true)
+	_draw_target.draw_line(c + Vector2(-s * 0.1, -s * 0.05), c + Vector2(s * 0.75, s * 0.65), crack_col, crack_w, true)
 	if hp == 1:
-		draw_line(c + Vector2(s * 0.65, -s * 0.75), c + Vector2(-s * 0.1, -s * 0.05), Color("#FDE68A"), 2.0, true)
-		draw_line(c + Vector2(-s * 0.1, -s * 0.05), c + Vector2(-s * 0.65, s * 0.8), Color("#F59E0B"), 2.0, true)
+		_draw_target.draw_line(c + Vector2(s * 0.65, -s * 0.75), c + Vector2(-s * 0.1, -s * 0.05), Color("#FDE68A"), 2.0, true)
+		_draw_target.draw_line(c + Vector2(-s * 0.1, -s * 0.05), c + Vector2(-s * 0.65, s * 0.8), Color("#F59E0B"), 2.0, true)
 	else:
-		draw_rect(Rect2(c + Vector2(-7, -5), Vector2(4, 10)), COLOR_PARCHMENT, true)
-		draw_rect(Rect2(c + Vector2(3, -5), Vector2(4, 10)), COLOR_PARCHMENT, true)
+		_draw_target.draw_rect(Rect2(c + Vector2(-7, -5), Vector2(4, 10)), COLOR_PARCHMENT, true)
+		_draw_target.draw_rect(Rect2(c + Vector2(3, -5), Vector2(4, 10)), COLOR_PARCHMENT, true)
 
 
 func _draw_frozen_overlay(rect: Rect2, ice_layers: int, glow_amt: float, in_preview: bool) -> void:
@@ -1494,24 +1612,24 @@ func _draw_frozen_overlay(rect: Rect2, ice_layers: int, glow_amt: float, in_prev
 	if in_preview and ice_layers > 1:
 		ice_fill = Color(0.92, 0.98, 1.0, 0.76)
 	var ice_border: Color = COLOR_ICE_PREVIEW if (in_preview and ice_layers > 1) else Color(0.86, 0.96, 1.0, 0.95).lerp(COLOR_GOLD_GLOW, glow_amt * 0.5)
-	draw_rect(rect.grow(-1.0), ice_fill, true)
-	draw_rect(rect.grow(-1.5), ice_border, false, 2.8)
+	_draw_target.draw_rect(rect.grow(-1.0), ice_fill, true)
+	_draw_target.draw_rect(rect.grow(-1.5), ice_border, false, 2.8)
 
 	var p0: Vector2 = rect.position
 	var sz: float = rect.size.x
-	draw_line(p0 + Vector2(sz * 0.16, sz * 0.34), p0 + Vector2(sz * 0.36, sz * 0.14), Color(1, 1, 1, 0.82), 2.2, true)
+	_draw_target.draw_line(p0 + Vector2(sz * 0.16, sz * 0.34), p0 + Vector2(sz * 0.36, sz * 0.14), Color(1, 1, 1, 0.82), 2.2, true)
 	# Çatlamış buz (can 1) iken çatlak çizgisi göster
 	if ice_layers == 1:
 		var c: Vector2 = rect.get_center()
-		draw_line(c + Vector2(-sz * 0.25, -sz * 0.20), c + Vector2(sz * 0.26, sz * 0.22), Color(1, 1, 1, 0.88), 2.0, true)
-		draw_line(c + Vector2(sz * 0.15, -sz * 0.25), c + Vector2(-sz * 0.18, sz * 0.24), Color(1, 1, 1, 0.72), 1.6, true)
+		_draw_target.draw_line(c + Vector2(-sz * 0.25, -sz * 0.20), c + Vector2(sz * 0.26, sz * 0.22), Color(1, 1, 1, 0.88), 2.0, true)
+		_draw_target.draw_line(c + Vector2(sz * 0.15, -sz * 0.25), c + Vector2(-sz * 0.18, sz * 0.24), Color(1, 1, 1, 0.72), 1.6, true)
 
 	# Kalan buz canı (*2 / 1)
 	var font: Font = ThemeDB.fallback_font
 	if font != null and ice_layers >= 1:
 		var lbl_txt: String = "*2" if ice_layers >= 2 else "1"
 		var fsize: int = maxi(15, int(sz * 0.34))
-		draw_string(
+		_draw_target.draw_string(
 			font,
 			Vector2(rect.position.x, rect.get_center().y + float(fsize) * 0.35),
 			lbl_txt,

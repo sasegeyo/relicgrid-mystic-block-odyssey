@@ -15,6 +15,7 @@ compatibility/default_parent_skeleton_in_mesh_instance_3d=true
 [application]
 
 config/name="RelicGrid: Mystic Block Odyssey"
+config/quit_on_go_back=false
 config/description="Taktiksel mistik blok bulmaca oyunu: değişken ızgara mimarileri, dinamik engeller, 500 bölümlük kampanya, günlük mozaik serisi ve haftalık kohort ligleri."
 run/main_scene="res://scenes/MainMenu.tscn"
 config/features=PackedStringArray("4.7", "GL Compatibility")

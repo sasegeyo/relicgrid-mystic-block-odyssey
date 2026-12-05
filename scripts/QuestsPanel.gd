@@ -137,16 +137,20 @@ func _make_quest_card(i: int, q: Dictionary) -> PanelContainer:
 	desc_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	top_hb.add_child(desc_lbl)
 
+	var disp: Dictionary = DailyQuests.get_display_progress(q)
+	var disp_prog: int = int(disp["progress"])
+	var disp_target: int = int(disp["target"])
+
 	var ratio_col: Variant = Color("#34D399") if done else "gold_light"
-	var ratio_lbl := ThemeManager.make_label("%d / %d" % [int(q["progress"]), int(q["target"])], 24, ratio_col)
+	var ratio_lbl := ThemeManager.make_label("%d / %d" % [disp_prog, disp_target], 24, ratio_col)
 	top_hb.add_child(ratio_lbl)
 	vb.add_child(top_hb)
 
 	# Kalın, sade ilerleme çubuğu
 	var bar := ProgressBar.new()
 	bar.min_value = 0
-	bar.max_value = int(q["target"])
-	bar.value = int(q["progress"])
+	bar.max_value = disp_target
+	bar.value = disp_prog
 	bar.show_percentage = false
 	bar.custom_minimum_size = Vector2(0, 18)
 	var bg_sb := StyleBoxFlat.new()

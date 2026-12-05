@@ -46,7 +46,7 @@ func _ready() -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
 		AudioManager.play_sfx("ui_click")
-		get_tree().change_scene_to_file("res://scenes/MainMenu.tscn")
+		get_tree().change_scene_to_file.call_deferred("res://scenes/MainMenu.tscn")
 
 
 func _build_ui() -> void:
@@ -59,10 +59,7 @@ func _build_ui() -> void:
 	# Üst Bar
 	var top_bar := HBoxContainer.new()
 	top_bar.add_theme_constant_override("separation", 10)
-	var back_btn := ThemeManager.make_button("", 22, "amber_solid", 18, "back")
-	back_btn.custom_minimum_size = Vector2(68, 56)
-	back_btn.pressed.connect(func() -> void:
-		AudioManager.play_sfx("ui_click")
+	var back_btn := ThemeManager.make_back_button(func() -> void:
 		get_tree().change_scene_to_file("res://scenes/MainMenu.tscn")
 	)
 	top_bar.add_child(back_btn)
@@ -215,7 +212,8 @@ func _refresh_standings() -> void:
 		if _viewing_tier == GameState.cohort_tier_index:
 			_pts_lbl.text = "#%d  ·  %d LP" % [_find_player_rank(standings), GameState.weekly_points]
 		else:
-			_pts_lbl.text = "%d+ LP" % int(tier_cfg["min_pts"])
+			# Puan eşiğiyle terfi kalktı: lige hafta sonu sıralamasıyla çıkılır
+			_pts_lbl.text = ThemeManager.localize("Haftalık ilk 5 terfi eder")
 	elif _scope == LeagueScope.MONTHLY:
 		_medal_col = Color("#86D39A")
 		standings = GameState.get_monthly_standings()
@@ -240,7 +238,10 @@ func _refresh_standings() -> void:
 
 	var weekly: bool = (_scope == LeagueScope.WEEKLY)
 	var can_demote: bool = weekly and _viewing_tier > 0
+	# Dürüstlük: listedeki rakipler gerçek oyuncu değil, bunu açıkça söyle.
+	_rows_vbox.add_child(ThemeManager.make_bot_notice("Rakipler bilgisayar tarafından oynatılır. Sıralaman gerçek puanınla hesaplanır."))
 	if weekly:
+		_rows_vbox.add_child(_build_weekly_rewards_table(_find_player_rank(standings) if _viewing_tier == GameState.cohort_tier_index else -1))
 		_rows_vbox.add_child(_zone_band("▲  YÜKSELME BÖLGESİ  ·  İLK %d ÜST LİGE ÇIKAR" % PROMOTE_COUNT, "emerald"))
 	for entry in standings:
 		var rnk: int = int(entry["rank"])
@@ -256,6 +257,59 @@ func _find_player_rank(standings: Array[Dictionary]) -> int:
 		if bool(e["is_player"]):
 			return int(e["rank"])
 	return standings.size()
+
+
+func _build_weekly_rewards_table(player_rank: int) -> PanelContainer:
+	var card := ThemeManager.make_card_panel(false, 12, 10)
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 6)
+	vb.add_child(ThemeManager.make_label("HAFTALIK ÖDÜLLER", 15, "gold_light", true))
+
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 6)
+	var td: Dictionary = ThemeManager.get_theme_data()
+	var v: Dictionary = td.get("variants", {})
+
+	var prev_max: int = 0
+	for i in range(GameState.LEAGUE_WEEK_REWARDS.size()):
+		var r_cfg: Dictionary = GameState.LEAGUE_WEEK_REWARDS[i]
+		var cur_max: int = int(r_cfg["max_rank"])
+		var min_r: int = prev_max + 1
+		var rank_txt: String = "%d." % cur_max if cur_max == min_r else (("%d+" % min_r) if cur_max >= 50 else ("%d-%d." % [min_r, cur_max]))
+		var coin_amt: int = GameState.league_week_reward(cur_max, _viewing_tier)
+		var active_bracket: bool = player_rank >= min_r and player_rank <= cur_max
+
+		var cell := PanelContainer.new()
+		cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = (v["amber_solid"][0] if v.has("amber_solid") else Color("#362508")) if active_bracket else td["card_dark"]
+		sb.border_color = td["border_gold"] if active_bracket else td["border_stone"]
+		sb.set_border_width_all(2 if active_bracket else 1)
+		sb.set_corner_radius_all(12)
+		sb.content_margin_left = 4
+		sb.content_margin_right = 4
+		sb.content_margin_top = 4
+		sb.content_margin_bottom = 4
+		cell.add_theme_stylebox_override("panel", sb)
+
+		var cvb := VBoxContainer.new()
+		cvb.alignment = BoxContainer.ALIGNMENT_CENTER
+		cvb.add_theme_constant_override("separation", 2)
+		var txt_col: Variant = (v["amber_solid"][2] if v.has("amber_solid") else "gold_light") if active_bracket else "text_dim"
+		cvb.add_child(ThemeManager.make_label(rank_txt, 14, txt_col, true))
+		var chb := HBoxContainer.new()
+		chb.alignment = BoxContainer.ALIGNMENT_CENTER
+		chb.add_theme_constant_override("separation", 3)
+		chb.add_child(ThemeManager.make_icon("coin", 15, Color.WHITE))
+		chb.add_child(ThemeManager.make_label("%d" % coin_amt, 15, txt_col if active_bracket else "gold_light", true))
+		cvb.add_child(chb)
+		cell.add_child(cvb)
+		row.add_child(cell)
+		prev_max = cur_max
+
+	vb.add_child(row)
+	card.add_child(vb)
+	return card
 
 
 func _zone_band(txt: String, variant: String) -> PanelContainer:

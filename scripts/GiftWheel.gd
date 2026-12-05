@@ -10,10 +10,10 @@ const SEGMENTS: Array = [
 	{"type": "booster", "id": "hammer", "amount": 1, "label": "ÇEKİÇ", "sub": "x1", "weight": 14, "color": Color("#B45309")},
 	{"type": "coins", "amount": 50, "label": "50", "sub": "ALTIN", "weight": 18, "color": Color("#1D4ED8")},
 	{"type": "booster", "id": "rotate", "amount": 1, "label": "DÖNDÜR", "sub": "x1", "weight": 12, "color": Color("#6326C9")},
-	{"type": "coins", "amount": 100, "label": "100", "sub": "ALTIN", "weight": 10, "color": Color("#116B4C")},
+	{"type": "coins", "amount": 75, "label": "75", "sub": "ALTIN", "weight": 10, "color": Color("#116B4C")},
 	{"type": "booster", "id": "refresh", "amount": 1, "label": "YENİLE", "sub": "x1", "weight": 14, "color": Color("#B45309")},
 	{"type": "booster", "id": "bomb", "amount": 1, "label": "BOMBA", "sub": "x1", "weight": 6, "color": Color("#B91C1C")},
-	{"type": "coins", "amount": 250, "label": "250", "sub": "BÜYÜK ÖDÜL", "weight": 4, "color": Color("#D97706")}
+	{"type": "coins", "amount": 200, "label": "200", "sub": "BÜYÜK ÖDÜL", "weight": 4, "color": Color("#D97706")}
 ]
 
 var _wheel: Control

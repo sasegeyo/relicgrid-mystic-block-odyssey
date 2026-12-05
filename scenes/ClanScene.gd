@@ -25,7 +25,7 @@ func _ready() -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
 		AudioManager.play_sfx("ui_click")
-		get_tree().change_scene_to_file("res://scenes/MainMenu.tscn")
+		get_tree().change_scene_to_file.call_deferred("res://scenes/MainMenu.tscn")
 
 
 func _rebuild() -> void:
@@ -38,10 +38,7 @@ func _rebuild() -> void:
 	# Üst Çubuk
 	var top_bar := HBoxContainer.new()
 	top_bar.add_theme_constant_override("separation", 10)
-	var back_btn := ThemeManager.make_button("", 22, "amber_solid", 18, "back")
-	back_btn.custom_minimum_size = Vector2(72, 52)
-	back_btn.pressed.connect(func() -> void:
-		AudioManager.play_sfx("ui_click")
+	var back_btn := ThemeManager.make_back_button(func() -> void:
 		get_tree().change_scene_to_file("res://scenes/MainMenu.tscn")
 	)
 	top_bar.add_child(back_btn)
@@ -130,9 +127,12 @@ func _build_member_view() -> void:
 		var g: Dictionary = GameState.CLAN_CHEST_GOALS[i]
 		var req: int = int(g["pts"])
 		var claimed: bool = GameState.is_clan_chest_claimed(i)
-		var ready: bool = (total_pts >= req) and not claimed
+		var ready: bool = GameState.can_claim_clan_chest(i)
+		var own_req: int = int(g.get("own", 0))
 		var variant: String = "emerald" if ready else "stone"
 		var b_txt: String = "ALINDI" if claimed else ("%s · +%d" % [str(g["label"]), int(g["coins"])])
+		if not claimed and total_pts >= req and GameState.clan_weekly_contribution < own_req:
+			b_txt = ThemeManager.localize("Katkın %d/%d") % [GameState.clan_weekly_contribution, own_req]
 		var cb := ThemeManager.make_button(b_txt, 15, variant, 12, "check" if claimed else "gift")
 		cb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		cb.custom_minimum_size = Vector2(0, 52)
@@ -164,6 +164,7 @@ func _build_member_view() -> void:
 		)
 		tabs.add_child(tb)
 	_main_vbox.add_child(tabs)
+	_main_vbox.add_child(ThemeManager.make_bot_notice("Klan arkadaşların ve rakip klanlar bilgisayar tarafından oynatılır."))
 
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -197,6 +198,7 @@ func _build_browse_or_create_view() -> void:
 		)
 		tabs.add_child(tb)
 	_main_vbox.add_child(tabs)
+	_main_vbox.add_child(ThemeManager.make_bot_notice("Klanlar ve üyeleri bilgisayar tarafından oynatılır."))
 
 	if _active_tab == 0:
 		var scroll := ScrollContainer.new()

@@ -1,4 +1,5 @@
 extends Node
+const SafeSave := preload("res://scripts/SafeSave.gd")
 ## Kalıcı oyun durumu, kayıt/yükleme (user://relicgrid_save.json),
 ## 500 bölümlük kampanya, Günlük Mozaik, Normal/Özel Sonsuz modlar,
 ## Altın (coins), No Ads, Güçlendiriciler (boosters) ve Temalar yöneticisi.
@@ -15,19 +16,20 @@ enum PlayMode {
 	MODE_SPECIAL_ENDLESS = 3
 }
 
+## Günlük ortalama kazanç ~500-600 altın (sıradan oyuncu): günde 3-4 güçlendirici alınabilir.
 const BOOSTER_COSTS: Dictionary = {
-	"hammer": 120,
-	"rotate": 100,
-	"refresh": 90,
-	"bomb": 180
+	"hammer": 150,
+	"rotate": 120,
+	"refresh": 110,
+	"bomb": 220
 }
 
 const LEAGUE_TIERS: Array = [
-	{"id": "bronze", "name": "Bronz", "min_pts": 0, "accent": Color("#CD7F32"), "rival_base": 450, "rival_span": 1800},
-	{"id": "silver", "name": "Gümüş", "min_pts": 2200, "accent": Color("#C0C8D4"), "rival_base": 1900, "rival_span": 3200},
-	{"id": "gold", "name": "Altın", "min_pts": 5500, "accent": Color("#F59E0B"), "rival_base": 4800, "rival_span": 5200},
-	{"id": "emerald", "name": "Zümrüt", "min_pts": 11000, "accent": Color("#10B981"), "rival_base": 9500, "rival_span": 8500},
-	{"id": "mystic", "name": "Mistik", "min_pts": 20000, "accent": Color("#C084FC"), "rival_base": 17500, "rival_span": 16000}
+	{"id": "bronze", "name": "Bronz", "min_pts": 0, "accent": Color("#CD7F32"), "rival_base": 1000, "rival_span": 4200},
+	{"id": "silver", "name": "Gümüş", "min_pts": 2200, "accent": Color("#C0C8D4"), "rival_base": 4200, "rival_span": 7200},
+	{"id": "gold", "name": "Altın", "min_pts": 5500, "accent": Color("#F59E0B"), "rival_base": 10500, "rival_span": 11500},
+	{"id": "emerald", "name": "Zümrüt", "min_pts": 11000, "accent": Color("#10B981"), "rival_base": 21000, "rival_span": 19000},
+	{"id": "mystic", "name": "Mistik", "min_pts": 20000, "accent": Color("#C084FC"), "rival_base": 38500, "rival_span": 35000}
 ]
 
 ## TODO: Haftalık lig rakipleri şu an yerel simülasyondur — ileride sunucuya taşınacak.
@@ -49,10 +51,19 @@ const PRESET_CLANS: Array = [
 	{"id": "temple_council", "name": "Tapınak Konseyi", "palette": "jade", "rune": 5, "base_pts": 4300}
 ]
 
+## Hafta sonu lig ödülü (altın), sıraya göre. Lig başına +%25. Hafta hiç oynanmadıysa ödül yok.
+const LEAGUE_WEEK_REWARDS: Array = [
+	{"max_rank": 1, "coins": 250},
+	{"max_rank": 3, "coins": 180},
+	{"max_rank": 5, "coins": 120},
+	{"max_rank": 12, "coins": 60},
+	{"max_rank": 99, "coins": 20},
+]
+
 const CLAN_CHEST_GOALS: Array = [
-	{"pts": 3000, "coins": 60, "booster": "", "label": "3K"},
-	{"pts": 8000, "coins": 120, "booster": "hammer", "label": "8K"},
-	{"pts": 15000, "coins": 220, "booster": "bomb", "label": "15K"}
+	{"pts": 3000, "own": 300, "coins": 60, "booster": "", "label": "3K"},
+	{"pts": 8000, "own": 800, "coins": 120, "booster": "hammer", "label": "8K"},
+	{"pts": 15000, "own": 1500, "coins": 220, "booster": "bomb", "label": "15K"}
 ]
 
 const LOGIN_REWARDS: Array = [
@@ -82,6 +93,13 @@ var sound_enabled: bool = true
 # Ekonomi, No Ads, Güçlendiriciler ve Temalar
 var coins: int = 300
 var no_ads: bool = false
+## Başlangıç paketi: kurulumdan sonraki ilk STARTER_PACK_DAYS gün içinde, bir kez alınabilir.
+const STARTER_PACK_DAYS: int = 3
+const STARTER_PACK_COINS: int = 1500
+const STARTER_PACK_BOOSTERS: int = 3
+var install_day_key: String = ""
+var starter_pack_bought: bool = false
+var starter_last_shown_key: String = ""
 var boosters: Dictionary = {
 	"hammer": 2,
 	"rotate": 2,
@@ -92,8 +110,11 @@ var unlocked_themes: Array = ["emerald_temple"]
 var active_theme: String = "emerald_temple"
 
 # Günlük Mozaik verileri
+const STREAK_FREEZE_COST: int = 400
+const MAX_STREAK_FREEZES: int = 3
 var daily_streak: int = 0
 var best_daily_streak: int = 0
+var streak_freezes: int = 0
 var last_daily_completed_key: String = "" # "YYYY-MM-DD"
 var mosaic_week_id: String = ""
 var mosaic_week_days: Array[bool] = [false, false, false, false, false, false, false] # Pzt..Paz (0..6)
@@ -105,6 +126,8 @@ var monthly_key: String = ""
 var monthly_points: int = 0
 var all_time_points: int = 0
 var cohort_tier_index: int = 0 # 0: Bronz .. 4: Mistik
+## Biten haftanın özeti (lig sırası, terfi/düşme, ödüller). Ana menü bir kez gösterir, sonra silinir.
+var week_summary: Dictionary = {}
 var player_callsign: String = "Mistik Mimar"
 
 # Klan Sistemi verileri
@@ -123,11 +146,16 @@ var last_login_reward_key: String = ""
 # Sonsuz mod ilk açılış el rehberi + Ömür boyu istatistikler & Başarımlar
 var first_launch_done: bool = false
 var endless_tutorial_done: bool = false
+var tutorial_coins_claimed: bool = false
 var stat_games_played: int = 0
 var stat_lines_cleared: int = 0
 var stat_max_combo: int = 0
 var stat_total_score: int = 0
 var claimed_achievements: Array = []
+
+## Tek seferlik ödül işlemlerinin (günlük görev, sezon kartı, reklam yolu) tekrar uygulanmasını engeller.
+const MAX_APPLIED_REWARD_TXS: int = 200
+var applied_reward_txs: Array = []
 
 const ACHIEVEMENTS: Array = [
 	{"id": "lines_10", "title": "10 satır temizle", "stat": "lines", "target": 10, "coins": 50},
@@ -150,7 +178,8 @@ const ACHIEVEMENTS: Array = [
 
 
 func can_claim_daily_login() -> bool:
-	return last_login_reward_key != get_today_key()
+	# Sadece ileri giden gün sayılır (saat geri alınarak ikinci kez alınamaz)
+	return get_today_key() > last_login_reward_key
 
 
 func claim_daily_login() -> Dictionary:
@@ -210,6 +239,11 @@ func _date_to_epoch_day(d: Dictionary) -> int:
 	return int(unix_val / 86400)
 
 
+func _epoch_day_to_date_key(epoch_day: int) -> String:
+	var dt: Dictionary = Time.get_date_dict_from_unix_time(epoch_day * 86400 + 43200)
+	return get_date_key(dt)
+
+
 func _parse_date_key(key: String) -> Dictionary:
 	var parts: PackedStringArray = key.split("-")
 	if parts.size() != 3:
@@ -226,6 +260,17 @@ func get_current_week_id() -> String:
 	var epoch_day: int = _date_to_epoch_day(d)
 	var week_index: int = int(floor(float(epoch_day + 3) / 7.0))
 	return "W-%d" % week_index
+
+
+## "W-<sayı>" hafta kimliklerini sayı olarak karşılaştırır. Eski/boş/tanımsız kimlik her zaman "önce" sayılır.
+func is_week_after(cur: String, stored: String) -> bool:
+	return _week_number(cur) > _week_number(stored)
+
+
+func _week_number(key: String) -> int:
+	if key.begins_with("W-") and key.substr(2).is_valid_int():
+		return int(key.substr(2))
+	return -1
 
 
 func get_current_month_id() -> String:
@@ -245,19 +290,35 @@ func _sync_calendar_states() -> void:
 	var changed: bool = false
 	var cur_week: String = get_current_week_id()
 
-	if weekly_key != cur_week:
-		if weekly_key != "" and weekly_points > 0:
-			var prev_rank: int = compute_player_rank_in_cohort(weekly_key, cohort_tier_index, weekly_points)
+	# Hafta/ay yalnızca İLERİ giderken kapanır. Saat geri alınınca kapanış tetiklenirse haftada iki
+	# terfi alınabiliyor ve klan sandıkları yeniden açılabiliyordu.
+	# Kazanılmış ama açılmamış klan sandıkları hafta bitince kaybolmasın: otomatik verilir.
+	# Lig kapanışından ÖNCE yapılır, çünkü klan üyeleri eski haftanın kimliğiyle hesaplanır.
+	var clan_auto: Dictionary = {}
+	if is_week_after(cur_week, clan_weekly_key) and is_in_clan() and clan_weekly_key == weekly_key and clan_weekly_key != "":
+		clan_auto = _auto_claim_clan_chests()
+
+	if is_week_after(cur_week, weekly_key):
+		# Hafta kapanışı: rakipler haftanın sonundaki puanlarıyla karşılaştırılır (day_progress=1.0).
+		# Eskiden bugünün (Pazartesi) düşük ilerlemesi kullanılıyordu: tek oyunla lig atlanıyordu.
+		# 0 puanla kapatan oyuncu da sıralamaya girer, yani düşebilir.
+		if weekly_key != "":
+			var old_tier: int = cohort_tier_index
+			var prev_rank: int = compute_player_rank_in_cohort(weekly_key, cohort_tier_index, weekly_points, 1.0)
 			if prev_rank <= 5 and cohort_tier_index < LEAGUE_TIERS.size() - 1:
 				cohort_tier_index += 1
 			elif prev_rank >= 13 and cohort_tier_index > 0:
 				cohort_tier_index -= 1
+			var reward: int = league_week_reward(prev_rank, old_tier) if weekly_points > 0 else 0
+			coins += reward
+			week_summary = {"rank": prev_rank, "from": old_tier, "to": cohort_tier_index, "coins": reward, "points": weekly_points}
+			AnalyticsManager.log_event("league_week_closed", {"rank": prev_rank, "from": old_tier, "to": cohort_tier_index, "points": weekly_points})
 		weekly_key = cur_week
 		weekly_points = 0
 		changed = true
 
 	var cur_month: String = get_current_month_id()
-	if monthly_key != cur_month:
+	if cur_month > monthly_key:
 		monthly_key = cur_month
 		monthly_points = 0
 		changed = true
@@ -266,13 +327,16 @@ func _sync_calendar_states() -> void:
 		all_time_points = maxi(weekly_points, monthly_points)
 		changed = true
 
-	if clan_weekly_key != cur_week:
+	if is_week_after(cur_week, clan_weekly_key):
 		clan_weekly_key = cur_week
 		clan_weekly_contribution = 0
 		clan_claimed_chests = []
 		changed = true
+	if not clan_auto.is_empty():
+		week_summary["clan_coins"] = int(clan_auto.get("coins", 0))
+		week_summary["clan_boosters"] = clan_auto.get("boosters", [])
 
-	if mosaic_week_id != cur_week:
+	if is_week_after(cur_week, mosaic_week_id):
 		mosaic_week_id = cur_week
 		mosaic_week_days = [false, false, false, false, false, false, false]
 		changed = true
@@ -280,18 +344,63 @@ func _sync_calendar_states() -> void:
 	if last_daily_completed_key != "":
 		var prev_dict: Dictionary = _parse_date_key(last_daily_completed_key)
 		if not prev_dict.is_empty():
-			var diff_days: int = _date_to_epoch_day(get_today_dict()) - _date_to_epoch_day(prev_dict)
+			var today_epoch: int = _date_to_epoch_day(get_today_dict())
+			var diff_days: int = today_epoch - _date_to_epoch_day(prev_dict)
 			if diff_days > 1 and daily_streak > 0:
-				daily_streak = 0
+				var missed_days: int = diff_days - 1
+				if streak_freezes >= missed_days:
+					streak_freezes -= missed_days
+					last_daily_completed_key = _epoch_day_to_date_key(today_epoch - 1)
+				else:
+					streak_freezes = 0
+					daily_streak = 0
 				changed = true
 
-	var auto_tier: int = _tier_for_points(weekly_points)
-	if auto_tier > cohort_tier_index:
-		cohort_tier_index = auto_tier
-		changed = true
+	# Eskiden haftalık puan bir üst ligin eşiğini geçince hafta ortasında anında (birkaç lig birden)
+	# terfi ediliyordu; hafta sonu sıralaması anlamsızlaşıyordu. Lig artık yalnızca hafta sonunda değişir.
 
 	if changed:
 		save_game()
+
+
+func league_week_reward(rank: int, tier_idx: int) -> int:
+	var base: int = 0
+	for r in LEAGUE_WEEK_REWARDS:
+		if rank <= int(r["max_rank"]):
+			base = int(r["coins"])
+			break
+	return int(round(float(base) * (1.0 + 0.25 * float(clampi(tier_idx, 0, LEAGUE_TIERS.size() - 1)))))
+
+
+## Ana menü için: biten haftanın özetini verir ve siler.
+func pop_week_summary() -> Dictionary:
+	var w: Dictionary = week_summary
+	if not w.is_empty():
+		week_summary = {}
+		save_game()
+	return w
+
+
+## Hafta kapanışında: koşulu sağlanmış (klan toplamı haftanın sonundaki haliyle) ama açılmamış sandıkları verir.
+func _auto_claim_clan_chests() -> Dictionary:
+	var total: int = get_clan_total_weekly_points(1.0)
+	var got_coins: int = 0
+	var got_boosters: Array = []
+	for i in range(CLAN_CHEST_GOALS.size()):
+		if clan_claimed_chests.has(i):
+			continue
+		var goal: Dictionary = CLAN_CHEST_GOALS[i]
+		if total >= int(goal["pts"]) and clan_weekly_contribution >= int(goal.get("own", 0)):
+			clan_claimed_chests.append(i)
+			got_coins += int(goal["coins"])
+			coins += int(goal["coins"])
+			var b_id: String = str(goal.get("booster", ""))
+			if b_id != "":
+				boosters[b_id] = get_booster_count(b_id) + 1
+				got_boosters.append(b_id)
+	if got_coins == 0:
+		return {}
+	return {"coins": got_coins, "boosters": got_boosters}
 
 
 func _tier_for_points(pts: int) -> int:
@@ -323,13 +432,20 @@ func get_stage_best_score(stage: int) -> int:
 
 # --- EKONOMİ, NO ADS, GÜÇLENDİRİCİ VE TEMA API ---
 
-func add_coins(amount: int, should_save: bool = true) -> void:
+## apply_bonus=false: satın alınan altına Reklam Yolu bonusu eklenmez (ne aldıysa o).
+## Bonus dahil gerçekten eklenen altın miktarını döndürür.
+func add_coins(amount: int, should_save: bool = true, apply_bonus: bool = true) -> int:
 	if amount <= 0:
-		return
+		return 0
+	# Reklam Yolu'ndan açılan kalıcı altın bonusu (oyun içi kazançlar)
+	var bonus_pct: int = AdManager.get_coin_bonus_pct() if (apply_bonus and AdManager != null) else 0
+	if bonus_pct > 0:
+		amount = int(round(float(amount) * (1.0 + float(bonus_pct) / 100.0)))
 	coins += amount
 	if should_save:
 		save_game()
 		state_updated.emit()
+	return amount
 
 
 ## Gerçek mağaza IAP entegrasyonuna hazır No Ads satın alma fonksiyonu.
@@ -370,7 +486,7 @@ func consume_booster(booster_id: String) -> bool:
 	return true
 
 
-func grant_lowest_booster(cap: int = 9) -> String:
+func grant_lowest_booster(cap: int = 3) -> String:
 	var candidates: Array[String] = ["hammer", "rotate", "refresh"]
 	var best_id: String = ""
 	var min_val: int = cap
@@ -385,6 +501,17 @@ func grant_lowest_booster(cap: int = 9) -> String:
 	save_game()
 	state_updated.emit()
 	return best_id
+
+
+func buy_streak_freeze() -> bool:
+	if streak_freezes >= MAX_STREAK_FREEZES or coins < STREAK_FREEZE_COST:
+		return false
+	coins -= STREAK_FREEZE_COST
+	streak_freezes += 1
+	AnalyticsManager.log_event("streak_freeze_bought", {"owned": streak_freezes})
+	save_game()
+	state_updated.emit()
+	return true
 
 
 func is_theme_unlocked(theme_id: String) -> bool:
@@ -410,9 +537,42 @@ func unlock_and_equip_theme(theme_id: String, cost: int) -> bool:
 	return true
 
 
+## Tek seferlik ödül işlemi daha önce uygulanmış mı?
+func has_applied_reward(tx_id: String) -> bool:
+	return tx_id != "" and applied_reward_txs.has(tx_id)
+
+
+## Ödülü ve benzersiz işlem kimliğini (tx_id) AYNI kayıtta birlikte uygular.
+## Aynı tx_id ikinci kez gelirse hiçbir şey vermez ve false döndürür.
+## reward: {"coins": int, "coins_apply_bonus": bool, "booster": String, "booster_amount": int, "theme": String}
+func apply_reward_once(tx_id: String, reward: Dictionary, save_immediately: bool = true) -> bool:
+	if tx_id == "" or applied_reward_txs.has(tx_id):
+		return false
+	var coin_amt: int = int(reward.get("coins", 0))
+	if coin_amt > 0:
+		var apply_bonus: bool = bool(reward.get("coins_apply_bonus", true))
+		add_coins(coin_amt, false, apply_bonus)
+	var bid: String = str(reward.get("booster", ""))
+	var bamt: int = int(reward.get("booster_amount", 1))
+	if bid != "" and bamt > 0:
+		boosters[bid] = get_booster_count(bid) + bamt
+	var tid: String = str(reward.get("theme", ""))
+	if tid != "" and not is_theme_unlocked(tid):
+		unlocked_themes.append(tid)
+	applied_reward_txs.append(tx_id)
+	while applied_reward_txs.size() > MAX_APPLIED_REWARD_TXS:
+		applied_reward_txs.pop_front()
+	if save_immediately:
+		save_game_now()
+	else:
+		save_game()
+	state_updated.emit()
+	return true
+
+
 # --- OYUN SONU KAYITLARI ---
 
-func record_campaign_victory(stage: int, score: int, stars: int) -> Dictionary:
+func record_campaign_victory(stage: int, score: int, stars: int, already_paid_coins: int = 0, already_paid_lp: int = 0) -> Dictionary:
 	_sync_calendar_states()
 	var key: String = str(stage)
 	var prev_stars: int = int(stage_stars.get(key, 0))
@@ -422,9 +582,23 @@ func record_campaign_victory(stage: int, score: int, stars: int) -> Dictionary:
 	if stage >= unlocked_stage and stage < MAX_CAMPAIGN_STAGE:
 		unlocked_stage = stage + 1
 
-	var coin_gain: int = 25 + stars * 15
-	coins += coin_gain
-	var league_gain: int = maxi(40, int(round(float(score) * 0.25)) + stars * 35)
+	# İlk geçiş tam ödül; tekrar oynamada sadece kazanılan YENİ yıldızlar altın verir,
+	# lig puanı da %20'ye düşer (eskiden 1. bölümü tekrar tekrar oynayarak altın/lig kasılıyordu).
+	# Canlanma öncesi başarısız denemede ödenen altın/LP varsa toplam haktan düşülür.
+	var first_clear: bool = prev_stars <= 0
+	var new_stars: int = maxi(0, clampi(stars, 1, 3) - prev_stars)
+	var base_coin_gain: int = (25 + stars * 15) if first_clear else new_stars * 15
+	var full_coin_gain: int = base_coin_gain
+	if full_coin_gain > 0 and AdManager != null:
+		var bonus_pct: int = AdManager.get_coin_bonus_pct()
+		if bonus_pct > 0:
+			full_coin_gain = int(round(float(full_coin_gain) * (1.0 + float(bonus_pct) / 100.0)))
+	var coin_gain: int = maxi(0, full_coin_gain - maxi(0, already_paid_coins))
+	if coin_gain > 0:
+		coin_gain = add_coins(coin_gain, false, false)
+	var league_full: int = maxi(40, int(round(float(score) * 0.25)) + stars * 35)
+	var league_target: int = league_full if (first_clear or new_stars > 0) else maxi(5, int(round(float(league_full) * 0.2)))
+	var league_gain: int = maxi(0, league_target - maxi(0, already_paid_lp))
 	add_weekly_points(league_gain, false)
 	AnalyticsManager.log_event("campaign_stage_result", {"stage": stage, "won": true, "stars": stars, "score": score})
 	save_game()
@@ -432,15 +606,18 @@ func record_campaign_victory(stage: int, score: int, stars: int) -> Dictionary:
 	return {
 		"league_gain": league_gain,
 		"coin_gain": coin_gain,
+		"first_clear": first_clear,
+		"improved": new_stars > 0,
 		"new_best": score > prev_best,
 		"stars_earned": clampi(stars, 1, 3)
 	}
 
 
-func record_daily_victory(score: int) -> Dictionary:
+## already_paid_*: canlanma öncesi başarısız denemede ödenen altın/LP (Macera'daki gibi toplam haktan düşülür).
+func record_daily_victory(score: int, already_paid_coins: int = 0, already_paid_lp: int = 0) -> Dictionary:
 	_sync_calendar_states()
 	var today_key: String = get_today_key()
-	var already_done: bool = (last_daily_completed_key == today_key)
+	var already_done: bool = (last_daily_completed_key >= today_key)
 
 	if not already_done:
 		if last_daily_completed_key != "":
@@ -459,10 +636,19 @@ func record_daily_victory(score: int) -> Dictionary:
 	if wd_idx >= 0 and wd_idx < mosaic_week_days.size():
 		mosaic_week_days[wd_idx] = true
 
-	var coin_gain: int = 80 if not already_done else 0
-	var league_gain: int = maxi(80, int(round(float(score) * 0.35)) + 150) if not already_done else 0
+	var coin_gain: int = 0
+	var league_gain: int = 0
 	if not already_done:
-		coins += coin_gain
+		var full_coin_gain: int = 80
+		if AdManager != null:
+			var bonus_pct: int = AdManager.get_coin_bonus_pct()
+			if bonus_pct > 0:
+				full_coin_gain = int(round(float(full_coin_gain) * (1.0 + float(bonus_pct) / 100.0)))
+		coin_gain = maxi(0, full_coin_gain - maxi(0, already_paid_coins))
+		if coin_gain > 0:
+			coin_gain = add_coins(coin_gain, false, false)
+		var league_full: int = maxi(80, int(round(float(score) * 0.35)) + 150)
+		league_gain = maxi(0, league_full - maxi(0, already_paid_lp))
 		add_weekly_points(league_gain, false)
 		AnalyticsManager.log_event("economy_flow", {"source": "daily", "coins": coin_gain, "lp": league_gain})
 	save_game()
@@ -476,8 +662,26 @@ func record_daily_victory(score: int) -> Dictionary:
 	}
 
 
+static func _endless_total_coins(score: int) -> int:
+	var s: int = maxi(0, score)
+	var lin_s: float = minf(float(s), 3000.0)
+	var tail_s: float = maxf(0.0, float(s) - 3000.0)
+	var raw_coins: int = int(floor(lin_s / 50.0 + sqrt(tail_s / 15.0)))
+	return clampi(raw_coins, 10, 180)
+
+
+static func _endless_total_lp(score: int, is_special: bool) -> int:
+	var s: int = maxi(0, score)
+	var lin_s: float = minf(float(s), 3000.0)
+	var tail_s: float = maxf(0.0, float(s) - 3000.0)
+	var lp_mult: float = 0.12 if is_special else 0.10
+	var raw_lp: int = int(round(lin_s * lp_mult + sqrt(tail_s * (7.5 if is_special else 5.5))))
+	return clampi(raw_lp, 15, 700)
+
+
 ## already_rewarded_score: Revive sonrası ikinci Game Over'da, ilk seferde ödülü
-## verilmiş skor. Rekor tam skorla güncellenir ama altın/LP sadece yeni kısım için verilir.
+## verilmiş skor. Toplam hak(toplam_skor) - toplam_hak(daha_önce_ödenen_skor) ile hesaplanır;
+## böylece canlanma azalan getirili eğriyi baştan başlatmaz ve tavanlar oyunun toplamına uygulanır.
 func record_endless_run(score: int, is_special: bool = false, already_rewarded_score: int = 0) -> Dictionary:
 	_sync_calendar_states()
 	var is_record: bool = false
@@ -491,23 +695,11 @@ func record_endless_run(score: int, is_special: bool = false, already_rewarded_s
 			best_normal_endless = score
 
 	endless_high_score = maxi(best_normal_endless, best_special_endless)
-	var reward_score: int = maxi(0, score - already_rewarded_score)
-	var coin_gain: int = 0
-	var league_gain: int = 0
-	# Azalan verimli ekonomi eğrisi: ilk 3000 skor lineer, sonrası karekök + oyun başı tavan
-	if reward_score > 0 or already_rewarded_score <= 0:
-		var lin_s: float = minf(float(reward_score), 3000.0)
-		var tail_s: float = maxf(0.0, float(reward_score) - 3000.0)
-		var lp_mult: float = 0.12 if is_special else 0.10
-		var raw_coins: int = int(floor(lin_s / 50.0 + sqrt(tail_s / 15.0)))
-		var raw_lp: int = int(round(lin_s * lp_mult + sqrt(tail_s * (7.5 if is_special else 5.5))))
-		if already_rewarded_score <= 0:
-			coin_gain = clampi(raw_coins, 10, 180)
-			league_gain = clampi(raw_lp, 15, 700)
-		else:
-			coin_gain = clampi(raw_coins, 0, 120)
-			league_gain = clampi(raw_lp, 0, 450)
-	coins += coin_gain
+	var prev_coins: int = _endless_total_coins(already_rewarded_score) if already_rewarded_score > 0 else 0
+	var prev_lp: int = _endless_total_lp(already_rewarded_score, is_special) if already_rewarded_score > 0 else 0
+	var coin_gain: int = maxi(0, _endless_total_coins(score) - prev_coins)
+	var league_gain: int = maxi(0, _endless_total_lp(score, is_special) - prev_lp)
+	coin_gain = add_coins(coin_gain, false)
 	add_weekly_points(league_gain, false)
 	AnalyticsManager.log_event("economy_flow", {"source": "endless", "coins": coin_gain, "lp": league_gain})
 	save_game()
@@ -519,18 +711,23 @@ func record_endless_run(score: int, is_special: bool = false, already_rewarded_s
 	}
 
 
+static func _failed_attempt_total_coins(score: int) -> int:
+	return clampi(int(floor(float(maxi(0, score)) / 60.0)), 5, 60)
+
+
+static func _failed_attempt_total_lp(score: int) -> int:
+	return clampi(int(round(float(maxi(0, score)) * 0.10)), 10, 220)
+
+
 func record_failed_attempt_points(score: int, already_rewarded_score: int = 0) -> Dictionary:
 	_sync_calendar_states()
-	var reward_score: int = maxi(0, score - already_rewarded_score)
-	if reward_score <= 0:
+	if score <= already_rewarded_score and already_rewarded_score > 0:
 		return {"league_gain": 0, "coin_gain": 0}
-	var first_time: bool = already_rewarded_score <= 0
-	var coin_gain: int = mini(60, int(floor(float(reward_score) / 60.0)))
-	var league_gain: int = mini(220, int(round(float(reward_score) * 0.10)))
-	if first_time:
-		coin_gain = maxi(5, coin_gain)
-		league_gain = maxi(10, league_gain)
-	coins += coin_gain
+	var prev_coins: int = _failed_attempt_total_coins(already_rewarded_score) if already_rewarded_score > 0 else 0
+	var prev_lp: int = _failed_attempt_total_lp(already_rewarded_score) if already_rewarded_score > 0 else 0
+	var coin_gain: int = maxi(0, _failed_attempt_total_coins(score) - prev_coins)
+	var league_gain: int = maxi(0, _failed_attempt_total_lp(score) - prev_lp)
+	coin_gain = add_coins(coin_gain, false)
 	add_weekly_points(league_gain, false)
 	AnalyticsManager.log_event("economy_flow", {"source": "failed_attempt", "coins": coin_gain, "lp": league_gain})
 	save_game()
@@ -546,9 +743,6 @@ func add_weekly_points(amount: int, should_save: bool = true) -> void:
 	all_time_points += amount
 	if is_in_clan():
 		clan_weekly_contribution += amount
-	var auto_tier: int = _tier_for_points(weekly_points)
-	if auto_tier > cohort_tier_index:
-		cohort_tier_index = auto_tier
 	if should_save:
 		save_game()
 		state_updated.emit()
@@ -575,10 +769,12 @@ func get_cohort_standings(tier_idx: int = -1) -> Array[Dictionary]:
 		var extra_rng := RandomNumberGenerator.new()
 		extra_rng.seed = int(abs(weekly_key.hash()) + use_tier * 9137 + 99)
 		var tier_cfg: Dictionary = LEAGUE_TIERS[use_tier]
+		var extra_prog: float = _current_week_progress()
+		var extra_raw: float = float(int(tier_cfg["rival_base"]) + extra_rng.randi_range(80, int(tier_cfg["rival_span"]))) * extra_prog
 		entries.append({
 			"member_id": "rival_extra",
 			"name": "Tapınak Muhafızı",
-			"points": int(tier_cfg["rival_base"]) + extra_rng.randi_range(80, int(tier_cfg["rival_span"])),
+			"points": maxi(50, int(round(extra_raw))),
 			"is_player": false,
 			"is_simulated": true,
 			"badge_seed": 512
@@ -597,8 +793,8 @@ func get_cohort_standings(tier_idx: int = -1) -> Array[Dictionary]:
 	return entries
 
 
-func compute_player_rank_in_cohort(week_id: String, tier_idx: int, pts: int) -> int:
-	var rivals: Array[Dictionary] = _generate_simulated_rivals(week_id, tier_idx)
+func compute_player_rank_in_cohort(week_id: String, tier_idx: int, pts: int, progress_override: float = -1.0) -> int:
+	var rivals: Array[Dictionary] = _generate_simulated_rivals(week_id, tier_idx, progress_override)
 	var rank: int = 1
 	for r in rivals:
 		if int(r["points"]) > pts:
@@ -606,14 +802,22 @@ func compute_player_rank_in_cohort(week_id: String, tier_idx: int, pts: int) -> 
 	return rank
 
 
+func _current_week_progress() -> float:
+	var t_now: Dictionary = Time.get_time_dict_from_system()
+	var hour_frac: float = clampf((float(int(t_now.get("hour", 12))) + float(int(t_now.get("minute", 0))) / 60.0) / 24.0, 0.0, 1.0)
+	return clampf((float(get_today_weekday_index()) + maxf(0.35, hour_frac)) / 7.0, 0.08, 1.0)
+
+
 ## TODO: İleride sunucuya taşınacak — şimdilik haftalık deterministik simülasyon rakipleri üretir.
-func _generate_simulated_rivals(week_id: String, tier_idx: int) -> Array[Dictionary]:
+func _generate_simulated_rivals(week_id: String, tier_idx: int, progress_override: float = -1.0) -> Array[Dictionary]:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = int(abs(week_id.hash())) + (tier_idx + 1) * 7919
 	var tier_cfg: Dictionary = LEAGUE_TIERS[clampi(tier_idx, 0, LEAGUE_TIERS.size() - 1)]
 	var base_pts: int = int(tier_cfg["rival_base"])
 	var span_pts: int = int(tier_cfg["rival_span"])
-	var day_progress: float = clampf((float(get_today_weekday_index()) + 0.65) / 7.0, 0.15, 1.0)
+	var day_progress: float = _current_week_progress()
+	if progress_override > 0.0:
+		day_progress = clampf(progress_override, 0.08, 1.0)
 
 	var pool: Array = RIVAL_NAMES.duplicate()
 	var results: Array[Dictionary] = []
@@ -623,8 +827,11 @@ func _generate_simulated_rivals(week_id: String, tier_idx: int) -> Array[Diction
 		pool.remove_at(pick_idx)
 
 		var skill_factor: float = pow(float(i + 1) / 14.0, 1.35)
-		var raw_pts: float = (float(base_pts) + float(span_pts) * skill_factor) * day_progress
-		var jitter: int = rng.randi_range(-65, 95)
+		# Her rakip hafta boyunca kendi temposunda (erken başlayan / hafta sonu hızlanan) puan toplar
+		var pace_exp: float = rng.randf_range(0.75, 1.25)
+		var rival_progress: float = pow(day_progress, pace_exp)
+		var raw_pts: float = (float(base_pts) + float(span_pts) * skill_factor) * rival_progress
+		var jitter: int = int(round(float(rng.randi_range(-65, 95)) * day_progress))
 		var final_pts: int = maxi(50, int(round(raw_pts)) + jitter)
 
 		results.append({
@@ -784,13 +991,16 @@ func leave_clan() -> void:
 	state_updated.emit()
 
 
-func get_clan_members() -> Array[Dictionary]:
+func get_clan_members(progress_override: float = -1.0) -> Array[Dictionary]:
 	if not is_in_clan():
 		return []
-	_sync_calendar_states()
+	if progress_override < 0.0:
+		_sync_calendar_states()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = int(abs((clan_id + "_" + weekly_key).hash())) + 8821
 	var day_progress: float = clampf((float(get_today_weekday_index()) + 0.7) / 7.0, 0.18, 1.0)
+	if progress_override >= 0.0:
+		day_progress = clampf(progress_override, 0.18, 1.0)
 	var base_scale: float = 1.0
 	for c in PRESET_CLANS:
 		if str(c["id"]) == clan_id:
@@ -827,9 +1037,9 @@ func get_clan_members() -> Array[Dictionary]:
 	return members
 
 
-func get_clan_total_weekly_points() -> int:
+func get_clan_total_weekly_points(progress_override: float = -1.0) -> int:
 	var total: int = 0
-	for m in get_clan_members():
+	for m in get_clan_members(progress_override):
 		total += int(m["points"])
 	return total
 
@@ -838,13 +1048,24 @@ func is_clan_chest_claimed(tier_idx: int) -> bool:
 	return clan_claimed_chests.has(tier_idx)
 
 
+## Sandık için hem klan toplamı hem de oyuncunun kendi haftalık katkısı ("own") gerekir;
+## yoksa hiç oynamayan oyuncu da sandıkları açabiliyordu.
+func can_claim_clan_chest(tier_idx: int) -> bool:
+	if not is_in_clan() or tier_idx < 0 or tier_idx >= CLAN_CHEST_GOALS.size():
+		return false
+	if is_clan_chest_claimed(tier_idx):
+		return false
+	var goal: Dictionary = CLAN_CHEST_GOALS[tier_idx]
+	return get_clan_total_weekly_points() >= int(goal["pts"]) and clan_weekly_contribution >= int(goal.get("own", 0))
+
+
 func claim_clan_chest(tier_idx: int) -> Dictionary:
 	if not is_in_clan() or tier_idx < 0 or tier_idx >= CLAN_CHEST_GOALS.size():
 		return {}
 	if is_clan_chest_claimed(tier_idx):
 		return {}
 	var goal: Dictionary = CLAN_CHEST_GOALS[tier_idx]
-	if get_clan_total_weekly_points() < int(goal["pts"]):
+	if not can_claim_clan_chest(tier_idx):
 		return {}
 	clan_claimed_chests.append(tier_idx)
 	var coin_amt: int = int(goal["coins"])
@@ -892,7 +1113,38 @@ func get_top_clans_leaderboard() -> Array[Dictionary]:
 	return list
 
 
+## Kayıt birleştirme: aynı karede gelen kayıt istekleri tek yazmaya iner (eskiden satır temizleyen
+## bir hamlede 3-4 ayrı güvenli kayıt yapılıyordu ve takılma yaratıyordu). Bekleyen kayıt
+## uygulama arka plana atılınca / kapanınca / ağaçtan çıkarken hemen yazılır.
+const SAVE_RETRY_SEC: float = 2.0
+var _save_queued: bool = false
+
+
 func save_game() -> void:
+	if _save_queued:
+		return
+	_save_queued = true
+	_flush_queued_save.call_deferred()
+
+
+func _flush_queued_save() -> void:
+	if _save_queued:
+		save_game_now()
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_WM_CLOSE_REQUEST or what == NOTIFICATION_EXIT_TREE:
+		if _save_queued:
+			save_game_now()
+
+
+func _save_now() -> void:
+	save_game_now()
+
+
+## Hemen yazar (testler ve kritik anlar için).
+func save_game_now() -> void:
+	_save_queued = false
 	var payload: Dictionary = {
 		"version": 2,
 		"unlocked_stage": unlocked_stage,
@@ -903,12 +1155,16 @@ func save_game() -> void:
 		"endless_high_score": maxi(best_normal_endless, best_special_endless),
 		"coins": coins,
 		"no_ads": no_ads,
+		"install_day_key": install_day_key,
+		"starter_pack_bought": starter_pack_bought,
+		"starter_last_shown_key": starter_last_shown_key,
 		"boosters": boosters,
 		"unlocked_themes": unlocked_themes,
 		"active_theme": active_theme,
 		"sound_enabled": sound_enabled,
 		"daily_streak": daily_streak,
 		"best_daily_streak": best_daily_streak,
+		"streak_freezes": streak_freezes,
 		"last_daily_completed_key": last_daily_completed_key,
 		"mosaic_week_id": mosaic_week_id,
 		"mosaic_week_days": mosaic_week_days,
@@ -918,6 +1174,7 @@ func save_game() -> void:
 		"monthly_points": monthly_points,
 		"all_time_points": all_time_points,
 		"cohort_tier_index": cohort_tier_index,
+		"week_summary": week_summary,
 		"player_callsign": player_callsign,
 		"clan_id": clan_id,
 		"clan_name": clan_name,
@@ -930,118 +1187,143 @@ func save_game() -> void:
 		"last_login_reward_key": last_login_reward_key,
 		"first_launch_done": first_launch_done,
 		"endless_tutorial_done": endless_tutorial_done,
+		"tutorial_coins_claimed": tutorial_coins_claimed,
 		"stat_games_played": stat_games_played,
 		"stat_lines_cleared": stat_lines_cleared,
 		"stat_max_combo": stat_max_combo,
 		"stat_total_score": stat_total_score,
-		"claimed_achievements": claimed_achievements
+		"claimed_achievements": claimed_achievements,
+		"applied_reward_txs": applied_reward_txs
 	}
-	var file := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
-	if file != null:
-		file.store_string(JSON.stringify(payload, "\t"))
-		file.close()
+	var save_ok: bool = SafeSave.write_json(SAVE_PATH, payload)
+	last_save_ok = save_ok
+	if not save_ok:
+		_on_save_failed()
 
 
 func load_save() -> void:
-	if not FileAccess.file_exists(SAVE_PATH):
-		return
-	var file := FileAccess.open(SAVE_PATH, FileAccess.READ)
-	if file == null:
-		return
-	var text: String = file.get_as_text()
-	file.close()
-
-	var parsed: Variant = JSON.parse_string(text)
+	var parsed: Variant = SafeSave.read_json(SAVE_PATH)
 	if typeof(parsed) != TYPE_DICTIONARY:
 		return
 	var data: Dictionary = parsed
 
-	unlocked_stage = clampi(int(data.get("unlocked_stage", 1)), 1, MAX_CAMPAIGN_STAGE)
-	var legacy_endless: int = maxi(0, int(data.get("endless_high_score", 0)))
-	best_normal_endless = maxi(0, int(data.get("best_normal_endless", legacy_endless)))
-	best_special_endless = maxi(0, int(data.get("best_special_endless", 0)))
+	unlocked_stage = clampi(SafeSave.as_int(data, "unlocked_stage", 1), 1, MAX_CAMPAIGN_STAGE)
+	var legacy_endless: int = maxi(0, SafeSave.as_int(data, "endless_high_score", 0))
+	best_normal_endless = maxi(0, SafeSave.as_int(data, "best_normal_endless", legacy_endless))
+	best_special_endless = maxi(0, SafeSave.as_int(data, "best_special_endless", 0))
 	endless_high_score = maxi(best_normal_endless, best_special_endless)
 
-	coins = maxi(0, int(data.get("coins", 300)))
-	no_ads = bool(data.get("no_ads", false))
+	coins = maxi(0, SafeSave.as_int(data, "coins", 300))
+	no_ads = SafeSave.as_bool(data, "no_ads", false)
+	install_day_key = SafeSave.as_str(data, "install_day_key", "")
+	starter_pack_bought = SafeSave.as_bool(data, "starter_pack_bought", false)
+	starter_last_shown_key = SafeSave.as_str(data, "starter_last_shown_key", "")
 
+	var default_boosters: Dictionary = {"hammer": 2, "rotate": 2, "refresh": 2, "bomb": 1}
 	var raw_boosters: Variant = data.get("boosters", {})
 	if typeof(raw_boosters) == TYPE_DICTIONARY:
+		var bd: Dictionary = raw_boosters
 		boosters = {
-			"hammer": maxi(0, int(raw_boosters.get("hammer", 2))),
-			"rotate": maxi(0, int(raw_boosters.get("rotate", 2))),
-			"refresh": maxi(0, int(raw_boosters.get("refresh", 2))),
-			"bomb": maxi(0, int(raw_boosters.get("bomb", 1)))
+			"hammer": maxi(0, SafeSave.as_int(bd, "hammer", 2)),
+			"rotate": maxi(0, SafeSave.as_int(bd, "rotate", 2)),
+			"refresh": maxi(0, SafeSave.as_int(bd, "refresh", 2)),
+			"bomb": maxi(0, SafeSave.as_int(bd, "bomb", 1))
 		}
+	else:
+		boosters = default_boosters.duplicate()
 
 	unlocked_themes = ["emerald_temple"]
 	var raw_themes: Variant = data.get("unlocked_themes", ["emerald_temple"])
 	if typeof(raw_themes) == TYPE_ARRAY:
 		for t in raw_themes:
-			var ts: String = str(t)
-			if ts != "" and not unlocked_themes.has(ts):
-				unlocked_themes.append(ts)
+			if typeof(t) == TYPE_STRING:
+				var ts: String = str(t)
+				if ts != "" and not unlocked_themes.has(ts):
+					unlocked_themes.append(ts)
 
-	var saved_theme: String = str(data.get("active_theme", "emerald_temple"))
-	active_theme = saved_theme if unlocked_themes.has(saved_theme) else "emerald_temple"
+	var saved_theme: String = SafeSave.as_str(data, "active_theme", "emerald_temple")
+	active_theme = saved_theme if (unlocked_themes.has(saved_theme) or ThemeManager.FREE_THEME_IDS.has(saved_theme)) else "emerald_temple"
 
-	sound_enabled = bool(data.get("sound_enabled", true))
-	daily_streak = maxi(0, int(data.get("daily_streak", 0)))
-	best_daily_streak = maxi(daily_streak, int(data.get("best_daily_streak", 0)))
-	last_daily_completed_key = str(data.get("last_daily_completed_key", ""))
-	mosaic_week_id = str(data.get("mosaic_week_id", ""))
-	weekly_key = str(data.get("weekly_key", ""))
-	weekly_points = maxi(0, int(data.get("weekly_points", 0)))
-	monthly_key = str(data.get("monthly_key", ""))
-	monthly_points = maxi(0, int(data.get("monthly_points", 0)))
-	all_time_points = maxi(maxi(weekly_points, monthly_points), int(data.get("all_time_points", 0)))
-	cohort_tier_index = clampi(int(data.get("cohort_tier_index", 0)), 0, LEAGUE_TIERS.size() - 1)
-	player_callsign = str(data.get("player_callsign", "Mistik Mimar"))
-	clan_id = str(data.get("clan_id", ""))
-	clan_name = str(data.get("clan_name", ""))
-	clan_palette = str(data.get("clan_palette", "jade"))
-	clan_rune = posmod(int(data.get("clan_rune", 0)), 6)
-	clan_weekly_key = str(data.get("clan_weekly_key", ""))
-	clan_weekly_contribution = maxi(0, int(data.get("clan_weekly_contribution", 0)))
+	sound_enabled = SafeSave.as_bool(data, "sound_enabled", true)
+	daily_streak = maxi(0, SafeSave.as_int(data, "daily_streak", 0))
+	best_daily_streak = maxi(daily_streak, SafeSave.as_int(data, "best_daily_streak", 0))
+	streak_freezes = clampi(SafeSave.as_int(data, "streak_freezes", 0), 0, MAX_STREAK_FREEZES)
+	last_daily_completed_key = SafeSave.as_str(data, "last_daily_completed_key", "")
+	mosaic_week_id = SafeSave.as_str(data, "mosaic_week_id", "")
+	weekly_key = SafeSave.as_str(data, "weekly_key", "")
+	weekly_points = maxi(0, SafeSave.as_int(data, "weekly_points", 0))
+	monthly_key = SafeSave.as_str(data, "monthly_key", "")
+	monthly_points = maxi(0, SafeSave.as_int(data, "monthly_points", 0))
+	all_time_points = maxi(maxi(weekly_points, monthly_points), SafeSave.as_int(data, "all_time_points", 0))
+	cohort_tier_index = clampi(SafeSave.as_int(data, "cohort_tier_index", 0), 0, LEAGUE_TIERS.size() - 1)
+	var ws: Variant = data.get("week_summary", {})
+	week_summary = ws if ws is Dictionary else {}
+	player_callsign = SafeSave.as_str(data, "player_callsign", "Mistik Mimar")
+	clan_id = SafeSave.as_str(data, "clan_id", "")
+	clan_name = SafeSave.as_str(data, "clan_name", "")
+	clan_palette = SafeSave.as_str(data, "clan_palette", "jade")
+	clan_rune = posmod(SafeSave.as_int(data, "clan_rune", 0), 6)
+	clan_weekly_key = SafeSave.as_str(data, "clan_weekly_key", "")
+	clan_weekly_contribution = maxi(0, SafeSave.as_int(data, "clan_weekly_contribution", 0))
 	clan_claimed_chests.clear()
 	var raw_chests: Variant = data.get("clan_claimed_chests", [])
 	if typeof(raw_chests) == TYPE_ARRAY:
 		for ci in raw_chests:
-			clan_claimed_chests.append(int(ci))
-	login_streak_day = posmod(int(data.get("login_streak_day", 0)), LOGIN_REWARDS.size())
-	last_login_reward_key = str(data.get("last_login_reward_key", ""))
-	var has_prior_progress: bool = (unlocked_stage > 1 or best_normal_endless > 0 or best_special_endless > 0 or int(data.get("stat_games_played", 0)) > 0)
-	first_launch_done = bool(data.get("first_launch_done", has_prior_progress))
-	endless_tutorial_done = bool(data.get("endless_tutorial_done", false))
-	stat_games_played = maxi(0, int(data.get("stat_games_played", 0)))
-	stat_lines_cleared = maxi(0, int(data.get("stat_lines_cleared", 0)))
-	stat_max_combo = maxi(0, int(data.get("stat_max_combo", 0)))
-	stat_total_score = maxi(0, int(data.get("stat_total_score", 0)))
+			if typeof(ci) in [TYPE_INT, TYPE_FLOAT] and not is_nan(float(ci)) and not is_inf(float(ci)):
+				clan_claimed_chests.append(int(ci))
+	login_streak_day = posmod(SafeSave.as_int(data, "login_streak_day", 0), LOGIN_REWARDS.size())
+	last_login_reward_key = SafeSave.as_str(data, "last_login_reward_key", "")
+	stat_games_played = maxi(0, SafeSave.as_int(data, "stat_games_played", 0))
+	var has_prior_progress: bool = (unlocked_stage > 1 or best_normal_endless > 0 or best_special_endless > 0 or stat_games_played > 0)
+	first_launch_done = SafeSave.as_bool(data, "first_launch_done", has_prior_progress)
+	endless_tutorial_done = SafeSave.as_bool(data, "endless_tutorial_done", false)
+	stat_lines_cleared = maxi(0, SafeSave.as_int(data, "stat_lines_cleared", 0))
+	stat_max_combo = maxi(0, SafeSave.as_int(data, "stat_max_combo", 0))
+	stat_total_score = maxi(0, SafeSave.as_int(data, "stat_total_score", 0))
 	claimed_achievements.clear()
 	var raw_ach: Variant = data.get("claimed_achievements", [])
 	if typeof(raw_ach) == TYPE_ARRAY:
 		for aid in raw_ach:
-			var s: String = str(aid)
-			if s != "" and not claimed_achievements.has(s):
-				claimed_achievements.append(s)
+			if typeof(aid) == TYPE_STRING:
+				var s: String = str(aid)
+				if s != "" and not claimed_achievements.has(s):
+					claimed_achievements.append(s)
+	applied_reward_txs.clear()
+	var raw_txs: Variant = data.get("applied_reward_txs", [])
+	if typeof(raw_txs) == TYPE_ARRAY:
+		for tx in raw_txs:
+			if typeof(tx) == TYPE_STRING:
+				var ts_tx: String = str(tx)
+				if ts_tx != "" and not applied_reward_txs.has(ts_tx):
+					applied_reward_txs.append(ts_tx)
+		while applied_reward_txs.size() > MAX_APPLIED_REWARD_TXS:
+			applied_reward_txs.pop_front()
 
 	stage_stars.clear()
 	var raw_stars: Variant = data.get("stage_stars", {})
 	if typeof(raw_stars) == TYPE_DICTIONARY:
-		for k in raw_stars.keys():
-			stage_stars[str(k)] = clampi(int(raw_stars[k]), 0, 3)
+		var sd: Dictionary = raw_stars
+		for k in sd.keys():
+			stage_stars[str(k)] = clampi(SafeSave.as_int(sd, str(k), 0), 0, 3)
+	tutorial_coins_claimed = SafeSave.as_bool(data, "tutorial_coins_claimed", unlocked_stage > 1 or int(stage_stars.get("1", 0)) > 0)
 
 	stage_best_scores.clear()
 	var raw_scores: Variant = data.get("stage_best_scores", {})
 	if typeof(raw_scores) == TYPE_DICTIONARY:
-		for k in raw_scores.keys():
-			stage_best_scores[str(k)] = maxi(0, int(raw_scores[k]))
+		var scd: Dictionary = raw_scores
+		for k in scd.keys():
+			stage_best_scores[str(k)] = maxi(0, SafeSave.as_int(scd, str(k), 0))
 
 	var raw_days: Variant = data.get("mosaic_week_days", [])
 	if typeof(raw_days) == TYPE_ARRAY and raw_days.size() == 7:
 		mosaic_week_days = [
-			bool(raw_days[0]), bool(raw_days[1]), bool(raw_days[2]),
-			bool(raw_days[3]), bool(raw_days[4]), bool(raw_days[5]), bool(raw_days[6])
+			bool(raw_days[0]) if typeof(raw_days[0]) == TYPE_BOOL else false,
+			bool(raw_days[1]) if typeof(raw_days[1]) == TYPE_BOOL else false,
+			bool(raw_days[2]) if typeof(raw_days[2]) == TYPE_BOOL else false,
+			bool(raw_days[3]) if typeof(raw_days[3]) == TYPE_BOOL else false,
+			bool(raw_days[4]) if typeof(raw_days[4]) == TYPE_BOOL else false,
+			bool(raw_days[5]) if typeof(raw_days[5]) == TYPE_BOOL else false,
+			bool(raw_days[6]) if typeof(raw_days[6]) == TYPE_BOOL else false
 		]
 
 
@@ -1059,9 +1341,12 @@ func record_line_clear_stat(lines: int, combo: int) -> void:
 		save_game()
 
 
-func record_game_finished_stat(final_score: int) -> void:
-	stat_games_played += 1
-	stat_total_score += maxi(0, final_score)
+func record_game_finished_stat(final_score: int, is_revive_continuation: bool = false, prev_score: int = 0) -> void:
+	if not is_revive_continuation:
+		stat_games_played += 1
+		stat_total_score += maxi(0, final_score)
+	else:
+		stat_total_score += maxi(0, final_score - maxi(0, prev_score))
 	save_game()
 	state_updated.emit()
 
@@ -1107,3 +1392,67 @@ func get_unclaimed_achievement_count() -> int:
 		if can_claim_achievement(ach):
 			count += 1
 	return count
+
+
+# --- BAŞLANGIÇ PAKETİ ---
+
+func _ensure_install_day() -> void:
+	if install_day_key == "":
+		install_day_key = get_today_key()
+		save_game()
+
+
+## Kalan gün (0 = süresi doldu).
+func starter_pack_days_left() -> int:
+	_ensure_install_day()
+	var start: int = _date_to_epoch_day(_parse_date_key(install_day_key))
+	var now: int = _date_to_epoch_day(get_today_dict())
+	return maxi(0, STARTER_PACK_DAYS - (now - start))
+
+
+func is_starter_pack_available() -> bool:
+	return not starter_pack_bought and starter_pack_days_left() > 0
+
+
+## Ana menüde kendiliğinden gösterilsin mi? Günde en fazla bir kez, ilk 2 oyundan sonra.
+func should_auto_show_starter_pack() -> bool:
+	return is_starter_pack_available() and stat_games_played >= 2 and starter_last_shown_key != get_today_key()
+
+
+func mark_starter_pack_shown() -> void:
+	starter_last_shown_key = get_today_key()
+	save_game()
+
+
+## Satın alma onaylanınca çağrılır. Bir kez verilir (geri yüklemede tekrar vermez).
+func grant_starter_pack() -> bool:
+	if starter_pack_bought:
+		return false
+	starter_pack_bought = true
+	coins += STARTER_PACK_COINS
+	for bid in ["hammer", "rotate", "refresh", "bomb"]:
+		boosters[bid] = get_booster_count(bid) + STARTER_PACK_BOOSTERS
+	save_game()
+	state_updated.emit()
+	return true
+
+
+## Kayıt yazılamadıysa (ör. depolama dolu) veri bellekte kalır; 2 sn sonra ve uygulama
+## arka plana atılınca/kapanınca yeniden denenir. Bekleyen bayrak açık kalır.
+var last_save_ok: bool = true
+var _save_retry_armed: bool = false
+
+
+func _on_save_failed() -> void:
+	_save_queued = true
+	push_warning("Kayıt yazılamadı, yeniden denenecek: " + SAVE_PATH)
+	if _save_retry_armed or not is_inside_tree():
+		return
+	_save_retry_armed = true
+	get_tree().create_timer(SAVE_RETRY_SEC).timeout.connect(_retry_failed_save)
+
+
+func _retry_failed_save() -> void:
+	_save_retry_armed = false
+	if _save_queued:
+		save_game_now()

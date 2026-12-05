@@ -74,7 +74,7 @@ func _ready() -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
 		AudioManager.play_sfx("ui_click")
-		get_tree().change_scene_to_file("res://scenes/MainMenu.tscn")
+		get_tree().change_scene_to_file.call_deferred("res://scenes/MainMenu.tscn")
 
 
 func _process(delta: float) -> void:
@@ -93,10 +93,7 @@ func _build_ui() -> void:
 
 	var top_bar := HBoxContainer.new()
 	top_bar.add_theme_constant_override("separation", 10)
-	var back_btn := ThemeManager.make_button("", 22, "purple", 18, "back")
-	back_btn.custom_minimum_size = Vector2(68, 56)
-	back_btn.pressed.connect(func() -> void:
-		AudioManager.play_sfx("ui_click")
+	var back_btn := ThemeManager.make_back_button(func() -> void:
 		get_tree().change_scene_to_file("res://scenes/MainMenu.tscn")
 	)
 	top_bar.add_child(back_btn)

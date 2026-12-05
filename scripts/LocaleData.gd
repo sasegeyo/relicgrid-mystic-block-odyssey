@@ -39,7 +39,7 @@ const EXACT: Dictionary = {
 		"GÖREV TAMAM!": "QUEST DONE!", "Kaldığın yerden devam!": "Resumed your game!",
 		"Bu şekil zaten simetrik!": "This shape is symmetric!", "Parçalar zorlaştı!": "Pieces got harder!",
 		"HARİKA!": "GREAT!", "MÜKEMMEL!": "PERFECT!", "EFSANE!": "LEGENDARY!", "DURDURULAMAZ!": "UNSTOPPABLE!",
-		"Bugünün ödülü alındı": "Today's reward claimed", "SONSUZ MOD": "ENDLESS MODE",
+		"Bugünün ödülü alındı": "Today's reward claimed", "Antrenman: ödül yok": "Practice: no rewards", "SONSUZ MOD": "ENDLESS MODE",
 		"NORMAL": "NORMAL", "ÖZEL": "SPECIAL", "EN İYİ": "BEST", "OYNA": "PLAY",
 		"Günlük oyunu tamamla": "Complete Daily Puzzle",
 		"HEDİYE ÇARKI": "GIFT WHEEL", "Reklam için teşekkürler. Çevir, kazan.": "Thanks for watching. Spin to win!",
@@ -50,10 +50,19 @@ const EXACT: Dictionary = {
 		"Harika! Şimdi kareyi koyup iki satırı aynı anda doldur. Buna KOMBO denir, daha çok puan verir.": "Great! Now place the square to fill two rows at once. That's a COMBO and scores more.",
 		"Sütunlar da temizlenir. Dikey parçayı parlayan yere koy.": "Columns clear too. Put the vertical piece in the glowing spot.",
 		"ŞİMDİ SEN OYNA": "YOUR TURN", "KOMBO DURAKLADI!": "COMBO PAUSED!", "KOMBO x%d DURAKLADI · İLK TAŞLA TEMİZLE!": "COMBO x%d PAUSED · CLEAR WITH YOUR FIRST PIECE!",
-		"KOMBO x%d · GÜVENDE": "COMBO x%d · SAFE", "KOMBO x%d · %d TAŞTA TEMİZLE": "COMBO x%d · CLEAR WITHIN %d", "KOMBO KURTARILDI! x%d": "COMBO SAVED! x%d", "GİT": "GO", "KARANLIK MOD": "DARK MODE",
+		"KOMBO x%d · GÜVENDE": "COMBO x%d · SAFE", "KOMBO x%d · %d TAŞTA TEMİZLE": "COMBO x%d · CLEAR WITHIN %d", "KOMBO KURTARILDI! x%d": "COMBO SAVED! x%d", "GİT": "GO", "Kesin ödül: en az 25 altın ya da 1 güçlendirici.": "Guaranteed: at least 25 gold or 1 booster.", "Katkın %d/%d": "Your share %d/%d", "SERİ DONDURMA": "STREAK FREEZE", "Günlük oyunu kaçırdığın günde serini korur (%d/%d)": "Saves your streak if you miss a day (%d/%d)", "DOLU": "FULL", "Yakut Saray": "Ruby Palace", "YAKUT SARAY": "RUBY PALACE", "Göksel Ametist": "Celestial Amethyst", "GÖKSEL AMETİST": "CELESTIAL AMETHYST", "Hamur": "Clay", "HAMUR": "CLAY", "Hamur Gece": "Clay Night", "HAFTALIK ÖDÜLLER": "WEEKLY REWARDS", "Klan sandığı güçlendiricileri: %s": "Clan chest boosters: %s", "DURAKLATILDI": "PAUSED", "Hedef %d": "Goal %d", "Engel %d/%d": "Blocks %d/%d", "Haftalık ilk 5 terfi eder": "Weekly top 5 move up", "HAFTA BİTTİ": "WEEK OVER", "TERFİ!": "PROMOTED!", "%s Ligi'nde %d. oldun": "%s League: you finished #%d", "Geçen hafta hiç oynamadın.": "You didn't play last week.", "Yeni ligin: %s": "Your new league: %s", "Bu hafta %s Ligi'ndesin. İlk 5'e gir, geri dön!": "This week you're in %s League. Finish top 5 to climb back!", "Ligde kaldın. İlk 5 bir üst lige çıkar.": "You stayed in your league. Top 5 move up.", "Lig ödülü: +%d altın": "League reward: +%d gold", "Açılmamış klan sandıkların: +%d altın": "Your unopened clan chests: +%d gold", "Oyun arası reklamlar kalkar. Ödüllü reklamlar isteğe bağlı kalır.": "Removes ads between games. Rewarded ads stay optional.", "Oyunda kazanılan altına +%d%%": "+%d%% to gold earned in play", "HAZİNE ODASI": "TREASURE VAULT", "HEDİYELİ REKLAM": "GIFT AD", "Kısa bir reklam izle, ardından Hediye Çarkı'nı çevir!": "Watch a short ad, then spin the Gift Wheel!", "Hayır, teşekkürler": "No, thanks", "Reklam Yolu tamamlandı. Teşekkürler!": "Ad Road complete. Thank you!", "Reklam Yolu: %d/%d · Sıradaki: %s": "Ad Road: %d/%d · Next: %s", "+200 Altın": "+200 Gold", "+750 Altın": "+750 Gold", "Kalıcı +%5 altın kazancı": "Permanent +5% gold", "Kalıcı +%5 altın kazancı (toplam %10)": "Permanent +5% gold (10% total)", "Kalıcı +%10 altın kazancı (toplam %20)": "Permanent +10% gold (20% total)", "Her gün 1 bedava Yenile": "1 free Refresh every day", "Her gün 1 bedava Çekiç": "1 free Hammer every day", "Her gün 1 bedava Bomba": "1 free Bomb every day", "KALICI ÖDÜL AÇILDI!": "PERMANENT REWARD UNLOCKED!", "HARİKA": "GREAT", "GÜNLÜK HEDİYEN": "YOUR DAILY GIFT", "Reklam Yolu ödülü, her gün yenilenir.": "Ad Road reward, renews every day.", "BAŞLANGIÇ PAKETİ": "STARTER PACK", "%d Altın + her güçlendiriciden %d tane": "%d Gold + %d of every booster", "Sadece bir kez · %d gün kaldı": "One time only · %d days left", "SATIN AL": "BUY", "Belki sonra": "Maybe later", "%d Altın + 4x%d güçlendirici · %d gün kaldı": "%d Gold + 4x%d boosters · %d days left", "REKLAM YOLU": "AD ROAD", "%d reklam": "%d ads", "Tüm kalıcı ödüller açıldı. Teşekkürler!": "All permanent rewards unlocked. Thank you!", "Sıradaki (%d): %s": "Next (%d): %s", "Açık: ": "Unlocked: ", "Ödüllü ve hediyeli reklamlar sayılır.": "Rewarded and gift ads count.", "KARANLIK MOD": "DARK MODE",
 		"Parçalar tahtaya sığmazsa oyun biter, tahtayı boş tutmaya çalış.": "If no piece fits, the game ends. Keep the board clear.",
 		"Hedef": "Goal", "ÖZEL ∞": "SPECIAL ∞",
-		"REKLAM  ·  NO ADS": "AD  ·  NO ADS", "GÜNLÜK ÖDÜL": "DAILY REWARD", "KAPAT": "CLOSE"
+		"REKLAM  ·  NO ADS": "AD  ·  NO ADS", "GÜNLÜK ÖDÜL": "DAILY REWARD", "KAPAT": "CLOSE",
+		"★★★ için %d/%d hamle": "★★★ in %d/%d moves",
+		"★★ için %d/%d hamle": "★★ in %d/%d moves",
+		"BÖLÜM BİTMEDİ": "STAGE INCOMPLETE",
+		"ÇOK YAKLAŞTIN!": "SO CLOSE!",
+		"Hedefe %d puan kaldı": "%d pts left to goal",
+		"%d engel kaldı": "%d obstacles left",
+		"Hedefe %d puan · %d engel kaldı": "%d pts · %d obstacles left",
+		"HAFTALIK MOZAİK": "WEEKLY MOSAIC",
+		"%d gün seri": "%d day streak",
 	},
 	"es": {
 		"PAZAR": "TIENDA", "Pazar": "Tienda", "GERİ": "ATRÁS", "AKTİF": "ACTIVO", "VIP AÇ": "SER VIP",
@@ -253,6 +262,10 @@ const EXACT: Dictionary = {
 ## Dinamik cümleler (ör. "SEZON 2", "KADEME 3 / 50", "39 Altın", "HEPSİNİ AL (3)", "18 gün")
 const PHRASES: Dictionary = {
 	"en": [
+		["Rakipler bilgisayar tarafından oynatılır. Sıralaman gerçek puanınla hesaplanır.", "Rivals are played by the computer. Your rank uses your real score."],
+		["Klan arkadaşların ve rakip klanlar bilgisayar tarafından oynatılır.", "Your clanmates and rival clans are played by the computer."],
+		["Klanlar ve üyeleri bilgisayar tarafından oynatılır.", "Clans and their members are played by the computer."],
+		["AZ HAREKET", "REDUCED MOTION"],
 		["REKLAM İZLE · ÜCRETSİZ JOKER", "WATCH AD · FREE JOKER"],
 		["SEZON ZİRVESİ", "SEASON SUMMIT"], ["HEPSİNİ AL", "CLAIM ALL"],
 		["SES EFEKTLERİ", "SOUND EFFECTS"], ["MÜZİK", "MUSIC"], ["RENK KÖRÜ MODU", "COLORBLIND MODE"],
@@ -260,8 +273,8 @@ const PHRASES: Dictionary = {
 		["YENİDEN BAŞLA", "RESTART"], ["GÜNLÜK SERİ", "DAY STREAK"],
 		["2X ALTIN", "2X GOLD"], ["ALTIN ALINDI", "GOLD CLAIMED"],
 		["görev tamamlandı", "quests done"], ["Yenilenme:", "Resets in:"],
-		["oyun bitir", "finish games"], ["satır temizle", "clear lines"],
-		["güçlendirici kullan", "use boosters"], ["kampanya bölümü geç", "clear stages"],
+		["oyun bitir", "finish games"], ["Günlük oyunu tamamla veya", "Complete Daily Puzzle or"], ["satır temizle", "clear lines"],
+		["güçlendirici kullan", "use boosters"], ["Macera bölümü geç veya Sonsuz'da", "Adventure stages or Endless:"], ["kampanya bölümü geç", "clear stages"],
 		["Tek oyunda", "In one game:"], ["puan yap", "score"],
 		["puan kaldı", "pts left"], ["Rekora", "To record:"], ["Rekor", "Best"],
 		["KADEME", "TIER"], ["SEZON", "SEASON"], ["MACERA", "STAGE"],
@@ -295,6 +308,10 @@ const PHRASES: Dictionary = {
 		["EN YÜKSEK KOMBO", "MAX COMBO"], ["TOPLAM SKOR", "TOTAL SCORE"], ["ALINDI", "CLAIMED"]
 	],
 	"es": [
+		["Rakipler bilgisayar tarafından oynatılır. Sıralaman gerçek puanınla hesaplanır.", "Los rivales los controla el ordenador. Tu puesto usa tu puntuación real."],
+		["Klan arkadaşların ve rakip klanlar bilgisayar tarafından oynatılır.", "Tus compañeros de clan y los clanes rivales los controla el ordenador."],
+		["Klanlar ve üyeleri bilgisayar tarafından oynatılır.", "Los clanes y sus miembros los controla el ordenador."],
+		["AZ HAREKET", "MOVIMIENTO REDUCIDO"],
 		["REKLAM İZLE · ÜCRETSİZ JOKER", "VER ANUNCIO · COMODÍN GRATIS"],
 		["SEZON ZİRVESİ", "CIMA TEMPORADA"], ["HEPSİNİ AL", "RECLAMAR TODO"],
 		["SES EFEKTLERİ", "EFECTOS SONIDO"], ["MÜZİK", "MÚSICA"], ["RENK KÖRÜ MODU", "MODO DALTÓNICO"],
@@ -322,6 +339,10 @@ const PHRASES: Dictionary = {
 		["EN YÜKSEK KOMBO", "MÁX COMBO"], ["TOPLAM SKOR", "PUNTOS TOTAL"], ["ALINDI", "LISTO"]
 	],
 	"pt": [
+		["Rakipler bilgisayar tarafından oynatılır. Sıralaman gerçek puanınla hesaplanır.", "Os rivais são controlados pelo computador. Sua posição usa sua pontuação real."],
+		["Klan arkadaşların ve rakip klanlar bilgisayar tarafından oynatılır.", "Seus colegas de clã e os clãs rivais são controlados pelo computador."],
+		["Klanlar ve üyeleri bilgisayar tarafından oynatılır.", "Os clãs e seus membros são controlados pelo computador."],
+		["AZ HAREKET", "MOVIMENTO REDUZIDO"],
 		["SEZON ZİRVESİ", "TOPO DA TEMPORADA"], ["HEPSİNİ AL", "PEGAR TUDO"],
 		["SES EFEKTLERİ", "EFEITOS SONOROS"], ["MÜZİK", "MÚSICA"], ["RENK KÖRÜ MODU", "MODO DALTÔNICO"],
 		["SES AYARLARI", "ÁUDIO"], ["BÖLÜM HARİTASI", "MAPA"], ["YENİDEN BAŞLA", "REINICIAR"],
@@ -348,6 +369,10 @@ const PHRASES: Dictionary = {
 		["EN YÜKSEK KOMBO", "MÁX COMBO"], ["TOPLAM SKOR", "PONTOS TOTAL"], ["ALINDI", "FEITO"]
 	],
 	"de": [
+		["Rakipler bilgisayar tarafından oynatılır. Sıralaman gerçek puanınla hesaplanır.", "Gegner werden vom Computer gespielt. Dein Rang zählt deine echten Punkte."],
+		["Klan arkadaşların ve rakip klanlar bilgisayar tarafından oynatılır.", "Deine Clanmitglieder und gegnerische Clans werden vom Computer gespielt."],
+		["Klanlar ve üyeleri bilgisayar tarafından oynatılır.", "Clans und ihre Mitglieder werden vom Computer gespielt."],
+		["AZ HAREKET", "WENIGER BEWEGUNG"],
 		["SEZON ZİRVESİ", "SAISON-GIPFEL"], ["HEPSİNİ AL", "ALLE HOLEN"],
 		["SES EFEKTLERİ", "SOUNDEFFEKTE"], ["MÜZİK", "MUSIK"], ["RENK KÖRÜ MODU", "FARBENBLIND"],
 		["SES AYARLARI", "AUDIO"], ["BÖLÜM HARİTASI", "KARTE"], ["YENİDEN BAŞLA", "NEUSTART"],
@@ -374,6 +399,10 @@ const PHRASES: Dictionary = {
 		["EN YÜKSEK KOMBO", "MAX KOMBO"], ["TOPLAM SKOR", "GESAMT"], ["ALINDI", "ERHALTEN"]
 	],
 	"fr": [
+		["Rakipler bilgisayar tarafından oynatılır. Sıralaman gerçek puanınla hesaplanır.", "Les rivaux sont joués par l'ordinateur. Ton rang utilise ton vrai score."],
+		["Klan arkadaşların ve rakip klanlar bilgisayar tarafından oynatılır.", "Tes coéquipiers et les clans rivaux sont joués par l'ordinateur."],
+		["Klanlar ve üyeleri bilgisayar tarafından oynatılır.", "Les clans et leurs membres sont joués par l'ordinateur."],
+		["AZ HAREKET", "MOUVEMENTS RÉDUITS"],
 		["SEZON ZİRVESİ", "SOMMET SAISON"], ["HEPSİNİ AL", "TOUT PRENDRE"],
 		["SES EFEKTLERİ", "EFFETS SONORES"], ["MÜZİK", "MUSIQUE"], ["RENK KÖRÜ MODU", "DALTONIEN"],
 		["SES AYARLARI", "AUDIO"], ["BÖLÜM HARİTASI", "CARTE"], ["YENİDEN BAŞLA", "RECOMMENCER"],
@@ -400,6 +429,10 @@ const PHRASES: Dictionary = {
 		["EN YÜKSEK KOMBO", "MAX COMBO"], ["TOPLAM SKOR", "SCORE TOTAL"], ["ALINDI", "REÇU"]
 	],
 	"ru": [
+		["Rakipler bilgisayar tarafından oynatılır. Sıralaman gerçek puanınla hesaplanır.", "Соперниками управляет компьютер. Твоё место считается по реальным очкам."],
+		["Klan arkadaşların ve rakip klanlar bilgisayar tarafından oynatılır.", "Участниками клана и кланами-соперниками управляет компьютер."],
+		["Klanlar ve üyeleri bilgisayar tarafından oynatılır.", "Кланами и их участниками управляет компьютер."],
+		["AZ HAREKET", "МЕНЬШЕ АНИМАЦИИ"],
 		["SEZON ZİRVESİ", "ВЕРШИНА СЕЗОНА"], ["HEPSİNİ AL", "ЗАБРАТЬ ВСЁ"],
 		["SES EFEKTLERİ", "ЗВУКОВЫЕ ЭФФЕКТЫ"], ["MÜZİK", "МУЗЫКА"], ["RENK KÖRÜ MODU", "ДАЛЬТОНИЗМ"],
 		["SES AYARLARI", "ЗВУК"], ["BÖLÜM HARİTASI", "КАРТА"], ["YENİDEN BAŞLA", "ЗАНОВО"],
@@ -426,6 +459,10 @@ const PHRASES: Dictionary = {
 		["EN YÜKSEK KOMBO", "МАКС КОМБО"], ["TOPLAM SKOR", "ВСЕГО ОЧКОВ"], ["ALINDI", "ПОЛУЧЕНО"]
 	],
 	"ja": [
+		["Rakipler bilgisayar tarafından oynatılır. Sıralaman gerçek puanınla hesaplanır.", "ライバルはコンピューターが操作します。順位はあなたの実際のスコアで決まります。"],
+		["Klan arkadaşların ve rakip klanlar bilgisayar tarafından oynatılır.", "クランの仲間とライバルクランはコンピューターが操作します。"],
+		["Klanlar ve üyeleri bilgisayar tarafından oynatılır.", "クランとそのメンバーはコンピューターが操作します。"],
+		["AZ HAREKET", "視差効果を減らす"],
 		["SEZON ZİRVESİ", "シーズン頂点"], ["HEPSİNİ AL", "一括受取"],
 		["SES EFEKTLERİ", "効果音"], ["MÜZİK", "音楽"], ["RENK KÖRÜ MODU", "色覚サポート"],
 		["SES AYARLARI", "サウンド"], ["BÖLÜM HARİTASI", "マップ"], ["YENİDEN BAŞLA", "やり直す"],
@@ -452,6 +489,10 @@ const PHRASES: Dictionary = {
 		["EN YÜKSEK KOMBO", "最大コンボ"], ["TOPLAM SKOR", "累計スコア"], ["ALINDI", "受取済"]
 	],
 	"ko": [
+		["Rakipler bilgisayar tarafından oynatılır. Sıralaman gerçek puanınla hesaplanır.", "상대는 컴퓨터가 플레이합니다. 순위는 실제 점수로 계산됩니다."],
+		["Klan arkadaşların ve rakip klanlar bilgisayar tarafından oynatılır.", "클랜원과 상대 클랜은 컴퓨터가 플레이합니다."],
+		["Klanlar ve üyeleri bilgisayar tarafından oynatılır.", "클랜과 클랜원은 컴퓨터가 플레이합니다."],
+		["AZ HAREKET", "동작 줄이기"],
 		["SEZON ZİRVESİ", "시즌 정상"], ["HEPSİNİ AL", "모두 받기"],
 		["SES EFEKTLERİ", "효과음"], ["MÜZİK", "음악"], ["RENK KÖRÜ MODU", "색약 모드"],
 		["SES AYARLARI", "오디오"], ["BÖLÜM HARİTASI", "맵"], ["YENİDEN BAŞLA", "다시 시작"],
@@ -478,6 +519,10 @@ const PHRASES: Dictionary = {
 		["EN YÜKSEK KOMBO", "최고 콤보"], ["TOPLAM SKOR", "누적 점수"], ["ALINDI", "완료"]
 	],
 	"zh": [
+		["Rakipler bilgisayar tarafından oynatılır. Sıralaman gerçek puanınla hesaplanır.", "对手由电脑操控。你的排名按真实得分计算。"],
+		["Klan arkadaşların ve rakip klanlar bilgisayar tarafından oynatılır.", "你的部落成员和对手部落由电脑操控。"],
+		["Klanlar ve üyeleri bilgisayar tarafından oynatılır.", "部落及其成员由电脑操控。"],
+		["AZ HAREKET", "减少动态效果"],
 		["SEZON ZİRVESİ", "赛季巅峰"], ["HEPSİNİ AL", "全部领取"],
 		["SES EFEKTLERİ", "音效"], ["MÜZİK", "音乐"], ["RENK KÖRÜ MODU", "色盲模式"],
 		["SES AYARLARI", "音效设置"], ["BÖLÜM HARİTASI", "地图"], ["YENİDEN BAŞLA", "重新开始"],

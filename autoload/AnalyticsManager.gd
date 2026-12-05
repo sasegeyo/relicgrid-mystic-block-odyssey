@@ -1,4 +1,5 @@
 extends Node
+const SafeSave := preload("res://scripts/SafeSave.gd")
 ## KVKK & Google Play Uyumlu Oynanış Telemetri ve Analitik Yöneticisi.
 ## Kullanıcı açık rızası (consent_granted) verildiğinde tüm anonim oyun içi verileri
 ## (skor, kombo, satır, süre, mod, güçlendirici, oturum, D1/D7) user://analytics.json
@@ -40,9 +41,44 @@ var stats: Dictionary = {
 }
 var recent_runs: Array = []
 
+# ---------------- A/B TESTLERİ ----------------
+## Her oyuncu her deneyde kalıcı olarak bir gruba atanır (oyuncu kimliğinden, rastgele ama sabit).
+## Grup, analitik oturum kaydına ve Firebase kullanıcı özelliğine ("ab_<deney>") yazılır;
+## böylece D1/D7 geri dönüş, reklam sayısı ve satın almalar gruplara göre karşılaştırılabilir.
+## Yeni deney: buraya bir satır ekle, kodda AnalyticsManager.ab_value("ad", varsayılan) ile oku.
+## Bir deneyi bitirmek için kazanan değeri koda yaz ve satırı sil.
+## A her zaman mevcut (kontrol) değer olsun.
+const AB_TESTS: Dictionary = {
+	# Oyun ortası reklam sıklığı: eşik çarpanı (küçük = daha sık reklam)
+	"ad_freq": {"A": 1.0, "B": 0.8, "C": 1.25},
+	# Sürüklerken parçanın parmağın ne kadar üstünde durduğu (hücre)
+	"lift_gap": {"A": 0.9, "B": 0.6, "C": 1.2},
+	# Hediyeli reklam ön ekranında geri sayım (saniye)
+	"gift_intro": {"A": 5, "B": 3},
+	# Normal Sonsuz zorluk artışı: 200 hamleden sonra büyük parça olasılığı artar (0 = artış yok).
+	# Her set yine çözülebilir kalır (BlockSpawner.is_trio_solvable). Zayıf oyuncu etkilenmez (ilk 200 hamlede 0).
+	# C eskiden 2.0 idi: oyuncuların 1/3'üne en sert rampayı vermek riskliydi, yumuşak bir ara değerle değiştirildi.
+	"difficulty_ramp": {"A": 0.0, "B": 1.0, "C": 0.5},
+	# Fever dolum hızı (satır başına). Küçük = Fever daha nadir, daha özel.
+	"fever_charge": {"A": 0.20, "B": 0.10, "C": 0.15},
+	# Sonsuz modlarda tur kombosu çarpanı: [artış, tavan]. A = mevcut, B = daha yavaş, tavan 4.
+	"combo_curve": {"A": [0.45, 6.0], "B": [0.25, 4.0]},
+}
+## Bot ölçümüne göre önerilen gruplar. Sadece atama yoksa kullanılır: deney gerçek oyuncu verisi gelene kadar
+## rastgele atamayla sürer (herkesi tek gruba zorlamak deneyi bitirirdi).
+const AB_DEFAULTS: Dictionary = {
+	"difficulty_ramp": "C",
+	"fever_charge": "C",
+	"combo_curve": "B",
+}
+var ab_assignments: Dictionary = {}
+
+const MAX_PENDING_EVENTS: int = 64
 var _firebase: Object = null
 var _session_start_msec: int = 0
 var _http: HTTPRequest = null
+var _initialized: bool = false
+var _pending_events: Array = []
 
 
 func _ready() -> void:
@@ -52,11 +88,16 @@ func _ready() -> void:
 	_load()
 	if player_uuid == "":
 		player_uuid = _generate_uuid()
+	_assign_ab_groups()
 	var today: String = GameState.get_today_key()
 	if first_day == "":
 		first_day = today
+	_initialized = true
 	if consent_granted:
 		_record_session_start(today)
+		_flush_pending_events()
+	elif has_consent_decision:
+		_pending_events.clear()
 	_save()
 
 
@@ -78,10 +119,13 @@ func set_consent(granted: bool) -> void:
 	has_consent_decision = true
 	consent_granted = granted
 	consent_timestamp = Time.get_datetime_string_from_system()
+	_initialized = true
 	if consent_granted:
 		_record_session_start(GameState.get_today_key())
 		log_event("kvkk_consent_accepted")
+		_flush_pending_events()
 	else:
+		_pending_events.clear()
 		clear_telemetry_data(false)
 	_save()
 	consent_changed.emit(consent_granted)
@@ -138,13 +182,41 @@ func _record_session_start(today: String) -> void:
 		"days_active": active_days.size(),
 		"os": OS.get_name(),
 		"lang": ThemeManager.lang,
-		"theme": ThemeManager.appearance_mode
+		"theme": ThemeManager.appearance_mode,
+		"ab": ab_label()
 	})
 
 
-func log_event(event_name: String, params: Dictionary = {}) -> void:
-	if not consent_granted:
+func _flush_pending_events() -> void:
+	if _pending_events.is_empty() or not consent_granted:
 		return
+	var queued: Array = _pending_events.duplicate()
+	_pending_events.clear()
+	for ev in queued:
+		if typeof(ev) == TYPE_DICTIONARY:
+			var ed: Dictionary = ev
+			log_event(str(ed.get("name", "")), ed.get("params", {}))
+
+
+## Son olaylar (sadece ad + parametre, kişisel veri yok): hata ayıklama ve testler için.
+const RECENT_MAX: int = 64
+var recent_events: Array = []
+
+
+func log_event(event_name: String, params: Dictionary = {}) -> void:
+	recent_events.append({"name": event_name, "params": params.duplicate()})
+	if recent_events.size() > RECENT_MAX:
+		recent_events.pop_front()
+	if not _initialized:
+		if _pending_events.size() < MAX_PENDING_EVENTS:
+			_pending_events.append({"name": event_name, "params": params.duplicate()})
+		return
+	if not consent_granted:
+		if not has_consent_decision and _pending_events.size() < MAX_PENDING_EVENTS:
+			_pending_events.append({"name": event_name, "params": params.duplicate()})
+		return
+	if not _pending_events.is_empty():
+		_flush_pending_events()
 	if _firebase != null and _firebase.has_method("log_event"):
 		_firebase.call("log_event", event_name, params)
 	if not milestones.has(event_name):
@@ -174,16 +246,23 @@ func log_event(event_name: String, params: Dictionary = {}) -> void:
 			bp[b_key] = int(bp.get(b_key, 0)) + 1
 		"revive_used":
 			stats["revives_used"] = int(stats["revives_used"]) + 1
-		"ad_watched", "interstitial_shown":
+		"ad_watched":
 			stats["ads_watched"] = int(stats["ads_watched"]) + 1
+		"interstitial_shown":
+			pass
 		"purchase_completed":
 			stats["purchases_made"] = int(stats["purchases_made"]) + 1
 		"economy_flow", "campaign_stage_result":
 			pass
 		"game_over":
 			var sc: int = int(params.get("score", 0))
-			stats["games_finished"] = int(stats["games_finished"]) + 1
-			stats["total_score"] = int(stats["total_score"]) + sc
+			var is_revive_cont: bool = bool(params.get("revive_continuation", false))
+			var prev_sc: int = int(params.get("prev_score", 0))
+			if not is_revive_cont:
+				stats["games_finished"] = int(stats["games_finished"]) + 1
+				stats["total_score"] = int(stats["total_score"]) + sc
+			else:
+				stats["total_score"] = int(stats["total_score"]) + maxi(0, sc - maxi(0, prev_sc))
 			stats["highest_score"] = maxi(int(stats["highest_score"]), sc)
 			recent_runs.append({
 				"date": Time.get_datetime_string_from_system(),
@@ -222,6 +301,7 @@ func export_telemetry_snapshot() -> Dictionary:
 		"total_play_seconds": total_play_seconds + get_session_seconds(),
 		"active_days_count": active_days.size(),
 		"stats": stats,
+		"ab": ab_assignments,
 		"recent_runs": recent_runs
 	}
 
@@ -260,36 +340,31 @@ func _save() -> void:
 		"total_play_seconds": total_play_seconds,
 		"active_days": active_days,
 		"milestones": milestones,
+		"ab_assignments": ab_assignments,
 		"stats": stats,
 		"recent_runs": recent_runs
 	}
-	var f := FileAccess.open(ANALYTICS_PATH, FileAccess.WRITE)
-	if f != null:
-		f.store_string(JSON.stringify(payload, "\t"))
-		f.close()
+	SafeSave.write_json(ANALYTICS_PATH, payload)
 
 
 func _load() -> void:
-	if not FileAccess.file_exists(ANALYTICS_PATH):
-		return
-	var f := FileAccess.open(ANALYTICS_PATH, FileAccess.READ)
-	if f == null:
-		return
-	var parsed: Variant = JSON.parse_string(f.get_as_text())
-	f.close()
+	var parsed: Variant = SafeSave.read_json(ANALYTICS_PATH)
 	if typeof(parsed) != TYPE_DICTIONARY:
 		return
 	var d: Dictionary = parsed
-	has_consent_decision = bool(d.get("has_consent_decision", false))
-	consent_granted = bool(d.get("consent_granted", false))
-	consent_timestamp = str(d.get("consent_timestamp", ""))
-	player_uuid = str(d.get("player_uuid", ""))
-	first_day = str(d.get("first_day", ""))
-	sessions_count = maxi(0, int(d.get("sessions_count", 0)))
-	total_play_seconds = maxi(0, int(d.get("total_play_seconds", 0)))
+	has_consent_decision = SafeSave.as_bool(d, "has_consent_decision", false)
+	consent_granted = SafeSave.as_bool(d, "consent_granted", false)
+	consent_timestamp = SafeSave.as_str(d, "consent_timestamp", "")
+	player_uuid = SafeSave.as_str(d, "player_uuid", "")
+	first_day = SafeSave.as_str(d, "first_day", "")
+	sessions_count = maxi(0, SafeSave.as_int(d, "sessions_count", 0))
+	total_play_seconds = maxi(0, SafeSave.as_int(d, "total_play_seconds", 0))
 	var raw_days: Variant = d.get("active_days", [])
 	if typeof(raw_days) == TYPE_ARRAY:
 		active_days = raw_days
+	var raw_ab: Variant = d.get("ab_assignments", {})
+	if typeof(raw_ab) == TYPE_DICTIONARY:
+		ab_assignments = raw_ab
 	var raw_m: Variant = d.get("milestones", {})
 	if typeof(raw_m) == TYPE_DICTIONARY:
 		milestones = raw_m
@@ -301,3 +376,45 @@ func _load() -> void:
 	var raw_r: Variant = d.get("recent_runs", [])
 	if typeof(raw_r) == TYPE_ARRAY:
 		recent_runs = raw_r
+
+
+# --- A/B ---
+
+func _assign_ab_groups() -> void:
+	for test in AB_TESTS.keys():
+		var groups: Array = (AB_TESTS[test] as Dictionary).keys()
+		groups.sort()
+		var cur: String = str(ab_assignments.get(test, ""))
+		if not groups.has(cur):
+			ab_assignments[test] = groups[absi(hash(player_uuid + ":" + str(test))) % groups.size()]
+	# Biten deneyleri kayıttan temizle
+	for test in ab_assignments.keys():
+		if not AB_TESTS.has(test):
+			ab_assignments.erase(test)
+	if _firebase != null and _firebase.has_method("set_user_property"):
+		for test in ab_assignments.keys():
+			_firebase.call("set_user_property", "ab_" + str(test), str(ab_assignments[test]))
+
+
+## Oyuncunun bu deneydeki grubu ("A", "B", ...).
+func ab_group(test: String) -> String:
+	var fallback: String = str(AB_DEFAULTS.get(test, "A"))
+	return str(ab_assignments.get(test, fallback))
+
+
+## Oyuncunun grubuna ait değer. Deney yoksa varsayılan döner.
+func ab_value(test: String, default_value: Variant) -> Variant:
+	if not AB_TESTS.has(test):
+		return default_value
+	var table: Dictionary = AB_TESTS[test]
+	return table.get(ab_group(test), default_value)
+
+
+## "ad_freq=B,lift_gap=A" gibi kısa etiket (olay kayıtlarına eklenir).
+func ab_label() -> String:
+	var parts: Array = []
+	var keys: Array = ab_assignments.keys()
+	keys.sort()
+	for k in keys:
+		parts.append("%s=%s" % [k, ab_assignments[k]])
+	return ",".join(parts)

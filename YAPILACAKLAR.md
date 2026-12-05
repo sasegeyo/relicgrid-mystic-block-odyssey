@@ -33,13 +33,36 @@ Bu dosyada yayından önce yapılacak işler, bilinen hatalar ve eklenecek
    imkânsız parça vermek. Parça üretimi adil kalacak.
 6. **"Güçlendirici kullan" diye takılan ekran geri getirilmeyecek.** Bilerek kaldırıldı.
 7. **Günlük görevlerde reklam izleme görevi olmayacak.**
-8. **Oyun ortası geçiş reklamları AÇIK kalacak.** `AdManager.try_mid_game_break` kapatılmayacak
-   (proje sahibinin kararı; iki kez kapatıldı, iki kez geri açıldı). Sıklığı AYAR TABLOSU'ndan ayarlanır.
+8. **Oyun ortası geçiş reklamları AÇIK kalacak, SONSUZ MODLAR DAHİL.** `AdManager.try_mid_game_break`
+   ve `GameScene._on_piece_placed` içindeki çağrı kapatılmayacak, mod bazında da kapatılmayacak
+   (proje sahibinin kararı; dört kez kapatıldı, dört kez geri açıldı). "Akış bölünmesin" diye
+   kapatmak yerine sıklığı AYAR TABLOSU'ndan ya da A/B testinden (`ad_freq`) ayarlayın.
 9. **Kombo kuralı:** Her 3'lü turda en az bir temizleme yapılırsa kombo sürer. x3 ve üstü kombo bir turu
    kaçırırsa duraklar; sonraki turun ilk taşı temizlerse kurtulur (zincir başına bir kez).
    Kod: `GridBoard.end_round`, `place_piece`.
 10. **Parça dağıtımı adil:** `PieceTray._plan_tray` her seti vermeden önce dener; 3 parçanın da yerleşebildiği
    ve temizleme fırsatı veren setleri seçer. Bilerek imkânsız set verilmez.
+11. **Hediyeli reklam ön ekranı kaldırılmayacak.** Oyun ortası reklamdan sonra Hediye Çarkı
+   veriliyor. Google AdMob kuralına göre reklam karşılığı ödül verilecekse reklamdan ÖNCE
+   "hediyeli reklam" ekranı ve "Hayır, teşekkürler" seçeneği şart. Yoksa AdMob hesabı kapanabilir.
+   Gerçek SDK'da bu birim **Rewarded interstitial** türünde açılacak. Kod: `AdManager._ask_gift_intro`.
+12. **Reklam Yolu:** İzlenen tüm reklamlar (ödüllü + hediyeli) sayılır, belli sayılarda kalıcı
+   ödül açılır (`AdManager.AD_MILESTONES`). Proje sahibinin kararı. Ödülleri tablodan ayarla.
+13. **Sürükleme Block Blast gibi 1:1.** `PieceTray.DRAG_SENSITIVITY = 1.0`. Hızlandırma geri
+   getirilmeyecek (oyuncu parçayı kontrol edemiyordu).
+14. **A/B testleri:** `AnalyticsManager.AB_TESTS` tablosunda. Her oyuncu kalıcı bir gruba atanır,
+   grup analitiğe yazılır. Yeni deney = tabloya bir satır. A her zaman mevcut değer (kontrol).
+   Deney bitince kazanan değeri koda yaz, satırı sil. Sonuçlara reklam gelirinin yanında
+   D1/D7 geri dönüşe de bakılacak (bkz. bölüm 6).
+   Açık deneyler: `ad_freq`, `lift_gap`, `gift_intro`, `difficulty_ramp` (puan arttıkça
+   zorlaşma), `fever_charge` (Fever sıklığı), `combo_curve` (kombo çarpanı eğrisi ve tavanı).
+   Oyun dengesi deneylerinde ana ölçü D1/D7 geri dönüş ve oyun başına süre; sadece puana bakmayın.
+   Bot ölçümünde en iyi görünen: `difficulty_ramp` B, `combo_curve` B. `difficulty_ramp` C (0.5) yumuşak ara
+   değer; `fever_charge` C (0.15) A ile B arası. Gerçek veri gelene kadar kazanan ilan edilmedi.
+15. **Macera/Günlük yıldızları hamle sayısına göre.** Hamle hedefleri `LevelGenerator.STAGE_PAR_BASE`
+   tablosunda: greedy botun her bölümü bitirdiği hamle sayısının ortancası (bölüm başına 20 oyun, 10..90 aralığına kırpılmış). Bölüm üreticisi (engel, mimari, hedef)
+   değişirse bu tablo bot simülasyonuyla yeniden ölçülmeli, yoksa yıldızlar bozulur.
+   `OBSTACLE_RESEED`: botta ani zorlaşan bölümlerin engelleri yeniden dizildi.
 
 **Çalışma şekli**
 - Her iş için ayrı commit at, mesajı ne yaptığını anlatsın.
@@ -86,6 +109,17 @@ Bu dosyada yayından önce yapılacak işler, bilinen hatalar ve eklenecek
   WhatsApp/Instagram paylaş menüsü açılması için Android/iOS paylaşım eklentisi
   gerekiyor. Eklenti yoksa pano kopyalama kalsın.
 - [ ] **Gizlilik politikası ve ayarlarda link.** Mağazalar istiyor.
+  *(Taslak hazır: `GIZLILIK_POLITIKASI.md`. Köşeli parantezli yerler doldurulup bir web
+  adresinde yayınlanacak, sonra ayarlara link eklenecek.)*
+- [ ] **Altın paketlerinin içeriği değişti:** `relicgrid_coins_500` = 800, `relicgrid_coins_1500` = 2.500,
+  `relicgrid_coins_5000` = 7.000 altın (`BillingManager.COINS_*`). Play Console'daki ürün açıklamaları
+  buna göre yazılmalı. Kimlikler eski kaldı, değiştirmeyin.
+- [ ] **Başlangıç paketi Play Console'da açılacak.** Kimlik: `relicgrid_starter_pack`
+  (tek seferlik, tüketilmez). Oyundaki fiyat yazısı `BillingManager.STARTER_PACK_PRICE_LABEL`.
+  Billing bağlanınca fiyat mağazadan okunmalı.
+- [ ] **Analitik verisinin gideceği yer.** A/B sonuçlarını görmek için Firebase Analytics
+  eklentisi kurulmalı ya da `AnalyticsManager.TELEMETRY_ENDPOINT` doldurulmalı. Şu an veriler
+  sadece telefonda kalıyor.
 
 ## 3. Temizlik
 

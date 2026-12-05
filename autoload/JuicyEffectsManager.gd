@@ -16,6 +16,39 @@ var _shake_duration: float = 0.0
 var _shake_elapsed: float = 0.0
 var _active_camera: Camera2D = null
 
+## --- Efekt önceliği (aynı anda çok efekt patlayınca ekran boğulmasın) ---
+## Her efekt kısa bir "yük" ekler; yük zamanla erir. Yük eşiği aşınca düşük
+## öncelikli efektler (kıvılcım, halka) atlanır. Yüksek öncelikliler (satır ışığı,
+## kombo yıldızı, tam temizlik, rekor) her zaman çizilir. Oynanışa ve puana etkisi yok.
+enum FxPrio { LOW, MID, HIGH }
+const FX_DECAY_PER_SEC: float = 9.0
+const FX_LIMIT_LOW: float = 4.0
+const FX_LIMIT_MID: float = 7.0
+const SHAKE_MAX: float = 9.0
+var fx_load: float = 0.0
+var fx_skipped: int = 0
+
+
+## Az hareket ayarı (Ayarlar > Ses & Oynanış). Açıkken sarsıntı, hit-stop, büyük
+## parlamalar ve uçan küreler kapanır; satır ışığı kısa ve sade kalır.
+func reduced_motion() -> bool:
+	return ThemeManager.reduced_motion
+
+
+## Efekt bütçesi: çizilmesine izin verilirse true döner ve yükü ekler.
+func fx_admit(cost: float, prio: int) -> bool:
+	if prio == FxPrio.HIGH:
+		fx_load += cost
+		return true
+	var limit: float = FX_LIMIT_MID if prio == FxPrio.MID else FX_LIMIT_LOW
+	if reduced_motion():
+		limit *= 0.5
+	if fx_load + cost > limit:
+		fx_skipped += 1
+		return false
+	fx_load += cost
+	return true
+
 
 func _ready() -> void:
 	_rng.randomize()
@@ -26,6 +59,8 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
+	if fx_load > 0.0:
+		fx_load = maxf(0.0, fx_load - delta * FX_DECAY_PER_SEC)
 	if _shake_duration <= 0.0:
 		return
 
@@ -58,8 +93,11 @@ func _resolve_camera() -> Camera2D:
 
 
 func shake(intensity: float, duration: float = 0.18) -> void:
+	if reduced_motion():
+		return
 	_active_camera = _resolve_camera()
-	_shake_intensity = maxf(_shake_intensity, intensity * 0.55)
+	# Üst üste binen sarsıntılar toplanmaz; en güçlüsü geçerli, üst sınırlı.
+	_shake_intensity = minf(SHAKE_MAX, maxf(_shake_intensity, intensity * 0.55))
 	_shake_duration = maxf(_shake_duration - _shake_elapsed, duration)
 	_shake_elapsed = 0.0
 
@@ -67,7 +105,7 @@ func shake(intensity: float, duration: float = 0.18) -> void:
 ## Büyük kombolarda kısa mikro-duraksama (hit-stop) ile patlama hissini güçlendirir;
 ## 0.25 hız ve 0.024sn ile sonraki parça sürüklemesini asla ağırlaştırmaz.
 func hit_stop(duration: float = 0.024) -> void:
-	if DisplayServer.get_name() == "headless":
+	if DisplayServer.get_name() == "headless" or reduced_motion():
 		return
 	if Engine.time_scale < 0.5:
 		return
@@ -99,6 +137,8 @@ func _ensure_shatter_pool() -> void:
 
 ## Block Blast tarzı 4'lü dönen küp parçalanma efekti (sıfır tahsisli 64'lü havuz, 60 FPS).
 func shatter_tile_at(world_pos: Vector2, tile_size: float, color: Color) -> void:
+	if not fx_admit(0.12, FxPrio.LOW):
+		return
 	if _fx_layer == null or _soft_square_tex == null or DisplayServer.get_name() == "headless":
 		return
 	_ensure_shatter_pool()
@@ -149,6 +189,8 @@ func shatter_tile_at(world_pos: Vector2, tile_size: float, color: Color) -> void
 
 ## Büyük kombo yazısının arkasında dönen altın yıldız ışınları (Block Blast starburst).
 func spawn_starburst(center: Vector2, color: Color = Color("#FDE047")) -> void:
+	if reduced_motion() or not fx_admit(1.5, FxPrio.HIGH):
+		return
 	if _fx_layer == null or DisplayServer.get_name() == "headless":
 		return
 	var sb := Control.new()
@@ -209,6 +251,10 @@ func _ensure_burst_pool() -> void:
 
 
 func burst_at(world_pos: Vector2, color: Color, amount: int = 8) -> void:
+	if not fx_admit(0.4, FxPrio.LOW):
+		return
+	if reduced_motion():
+		amount = amount / 2
 	if _fx_layer == null:
 		return
 	_ensure_burst_pool()
@@ -224,6 +270,8 @@ func burst_at(world_pos: Vector2, color: Color, amount: int = 8) -> void:
 
 
 func spawn_golden_ring(center: Vector2, max_radius: float, color: Color) -> void:
+	if reduced_motion() or not fx_admit(0.8, FxPrio.MID):
+		return
 	if _fx_layer == null:
 		return
 	var ring := Control.new()
@@ -251,6 +299,8 @@ func spawn_golden_ring(center: Vector2, max_radius: float, color: Color) -> void
 
 
 func flash_line(center: Vector2, size: Vector2, color: Color) -> void:
+	# Satır ışığı oyuncuya hangi satırın gittiğini gösterir: her zaman çizilir.
+	fx_admit(0.6, FxPrio.HIGH)
 	if _fx_layer == null or _soft_square_tex == null:
 		return
 	var sprite := Sprite2D.new()
@@ -273,7 +323,7 @@ func flash_line(center: Vector2, size: Vector2, color: Color) -> void:
 
 	var end_scale := Vector2(start_scale.x * 1.08, 0.04) if is_horizontal else Vector2(0.04, start_scale.y * 1.08)
 
-	var dur: float = 0.24
+	var dur: float = 0.16 if reduced_motion() else 0.24
 	var tw := sprite.create_tween()
 	tw.set_parallel(true)
 	tw.tween_property(sprite, "scale", end_scale, dur).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
@@ -290,8 +340,12 @@ func flash_line(center: Vector2, size: Vector2, color: Color) -> void:
 
 
 func play_all_clear_celebration(board_center: Vector2) -> void:
+	fx_admit(2.0, FxPrio.HIGH)
 	shake(10.0, INV_PHI2)
 	spawn_golden_ring(board_center, 220.0, Color("#FDE68A"))
+	if reduced_motion():
+		burst_at(board_center, Color("#FEF08A"), 12)
+		return
 	var colors: Array[Color] = [
 		Color("#FDE68A"),
 		Color("#4AE3A7"),
@@ -329,6 +383,10 @@ func _build_soft_square_texture(px_size: int) -> ImageTexture:
 func fly_orbs_to(from_pos: Vector2, target_pos: Vector2, color: Color, count: int = 5, on_arrive: Callable = Callable()) -> void:
 	if _fx_layer == null or DisplayServer.get_name() == "headless":
 		return
+	if reduced_motion():
+		if on_arrive.is_valid():
+			on_arrive.call()
+		return
 	var n: int = clampi(count, 2, 10)
 	for i in range(n):
 		var orb := Control.new()
@@ -359,8 +417,9 @@ func fly_orbs_to(from_pos: Vector2, target_pos: Vector2, color: Color, count: in
 
 ## Oyun içi anlık Yeni Rekor konfetisi (oyunu durdurmadan üstten yağar).
 func play_record_confetti() -> void:
-	if _fx_layer == null or DisplayServer.get_name() == "headless":
+	if _fx_layer == null or DisplayServer.get_name() == "headless" or reduced_motion():
 		return
+	fx_admit(2.0, FxPrio.HIGH)
 	var vp: Viewport = get_viewport()
 	var w: float = vp.get_visible_rect().size.x if vp != null else 720.0
 	var cols: Array[Color] = [Color("#FDE047"), Color("#4AE3A7"), Color("#F59E0B"), Color("#C084FC"), Color("#60A5FA")]

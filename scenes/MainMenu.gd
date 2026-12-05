@@ -19,15 +19,24 @@ var _endless_modal: ColorRect
 var _exit_modal: ColorRect
 var _active_overlay: Control = null
 
+## --- Açılış pencere sırası ---
+## Aynı anda tek pencere, sabit öncelik: günlük giriş > hafta özeti > kalıcı ödül
+## bildirimi > günlük hediye > başlangıç paketi. Oturum başına en fazla
+## MAX_SESSION_MODALS pencere; kalanlar sonraki açılışa/menü dönüşüne kalır.
+## Ödüller hiçbir zaman kaybolmaz: hafta özeti ve bildirimler gösterilene kadar
+## kaynağında bekler; günlük hediye zaten hesaba eklenmiştir, sadece notu bekler.
+## (KVKK onayı ve ilk tema seçimi zorunlu kurulum adımıdır, sınıra sayılmaz.)
+const MAX_SESSION_MODALS: int = 3
+static var _session_modals: int = 0
+
+
+const NoticeModalScript := preload("res://scripts/NoticeModal.gd")
+
 
 func _ready() -> void:
 	# 0 Saniye Başlangıç: KVKK + Tema seçildiyse ve ilk oyunsa doğrudan tahtaya girer.
 	if AnalyticsManager.has_consent_decision and ThemeManager.has_chosen_appearance and not GameState.first_launch_done and DisplayServer.get_name() != "headless":
-		GameState.first_launch_done = true
-		GameState.active_mode = GameState.PlayMode.MODE_NORMAL_ENDLESS
-		GameState.save_game()
-		AnalyticsManager.log_event("first_launch_instant_play")
-		get_tree().change_scene_to_file.call_deferred("res://scenes/GameScene.tscn")
+		_start_first_session()
 		return
 
 	_backdrop_canvas = $BackdropCanvas
@@ -50,13 +59,41 @@ func _ready() -> void:
 
 	ThemeManager.theme_changed.connect(_on_theme_changed)
 	ThemeManager.apply_safe_area_margins($SafeMargin)
+	get_viewport().size_changed.connect(_apply_tall_screen_balance)
 	_rebuild_menu()
 	if not AnalyticsManager.has_consent_decision and DisplayServer.get_name() != "headless":
 		_open_kvkk_consent_popup.call_deferred()
 	elif GameState.first_launch_done and not ThemeManager.has_chosen_appearance and DisplayServer.get_name() != "headless":
 		_open_theme_picker_popup.call_deferred()
-	elif GameState.can_claim_daily_login():
+	elif GameState.can_claim_daily_login() and modal_budget_left():
 		_open_daily_login_popup.call_deferred()
+	elif DisplayServer.get_name() != "headless":
+		_show_menu_extras.call_deferred()
+
+
+static func modal_budget_left() -> bool:
+	return _session_modals < MAX_SESSION_MODALS
+
+
+static func note_modal_shown(modal_name: String) -> void:
+	_session_modals += 1
+	AnalyticsManager.log_event("menu_modal_shown", {"name": modal_name, "n": _session_modals})
+
+
+static func note_modal_deferred(modal_name: String) -> void:
+	AnalyticsManager.log_event("menu_modal_deferred", {"name": modal_name})
+
+
+## İlk oturum: oyuncu rehberli Macera 1'e girer (adım adım el ile gösterim, ardından "MACERA 2").
+## Eskiden doğrudan Sonsuz moda giriyordu: hedef ve rehber yoktu, ilk dakikada ne yapacağı belli değildi.
+## Sonsuz modun kendi el rehberi, oyuncu Sonsuz'u ilk açtığında yine gösterilir.
+func _start_first_session() -> void:
+	# first_launch_done oyuncu ilk bölüme (GameScene) GİRDİKTEN sonra kaydedilir.
+	GameState.active_mode = GameState.PlayMode.CAMPAIGN
+	GameState.selected_stage = 1
+	GameState.campaign_page = 0
+	AnalyticsManager.log_event("first_launch_instant_play", {"mode": "campaign_1"})
+	get_tree().change_scene_to_file.call_deferred("res://scenes/GameScene.tscn")
 
 
 func _open_kvkk_consent_popup() -> void:
@@ -68,14 +105,11 @@ func _open_kvkk_consent_popup() -> void:
 		_active_overlay = null
 		# İlk açılışta çift modal duvarını önle: doğrudan oyuna gir, tema seçiciyi ilk dönüşe bırak
 		if not GameState.first_launch_done:
-			GameState.first_launch_done = true
-			GameState.active_mode = GameState.PlayMode.MODE_NORMAL_ENDLESS
-			GameState.save_game()
-			get_tree().change_scene_to_file.call_deferred("res://scenes/GameScene.tscn")
+			_start_first_session()
 		elif not ThemeManager.has_chosen_appearance:
 			_open_theme_picker_popup.call_deferred()
 		else:
-			_rebuild_menu.call_deferred()
+			_continue_post_onboarding_flow()
 	)
 	add_child(kv)
 
@@ -88,14 +122,19 @@ func _open_theme_picker_popup() -> void:
 	tp.chosen.connect(func(_mode: String) -> void:
 		_active_overlay = null
 		if not GameState.first_launch_done:
-			GameState.first_launch_done = true
-			GameState.active_mode = GameState.PlayMode.MODE_NORMAL_ENDLESS
-			GameState.save_game()
-			get_tree().change_scene_to_file.call_deferred("res://scenes/GameScene.tscn")
+			_start_first_session()
 		else:
-			_rebuild_menu.call_deferred()
+			_continue_post_onboarding_flow()
 	)
 	add_child(tp)
+
+
+func _continue_post_onboarding_flow() -> void:
+	_rebuild_menu.call_deferred()
+	if GameState.can_claim_daily_login() and modal_budget_left():
+		_open_daily_login_popup.call_deferred()
+	elif DisplayServer.get_name() != "headless":
+		_show_menu_extras.call_deferred()
 
 
 func _open_daily_login_popup() -> void:
@@ -103,9 +142,11 @@ func _open_daily_login_popup() -> void:
 		return
 	var dl: Control = DailyLoginPanelScript.new()
 	_active_overlay = dl
+	note_modal_shown("daily_login")
 	dl.closed.connect(func() -> void:
 		_active_overlay = null
 		_rebuild_menu.call_deferred()
+		_show_menu_extras.call_deferred()
 	)
 	add_child(dl)
 
@@ -116,14 +157,27 @@ func _on_theme_changed(_tid: String) -> void:
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
+		# Bildirim penceresi (NoticeModal) açıksa geri tuşunu o kendisi işler
+		for ch in get_children():
+			if ch.get_script() == NoticeModalScript:
+				return
 		if _active_overlay != null and is_instance_valid(_active_overlay):
 			# Zorunlu KVKK onay penceresi geri tuşuyla atlanamaz; diğer tüm paneller kapanır
 			if _active_overlay.get_script() == KvkkConsentModalScript:
 				return
 			AudioManager.play_ui_click()
+			var was_theme_picker: bool = (_active_overlay.get_script() == ThemePickerModalScript)
+			var was_daily_login: bool = (_active_overlay.get_script() == DailyLoginPanelScript)
 			_active_overlay.queue_free()
 			_active_overlay = null
-			_rebuild_menu.call_deferred()
+			if was_theme_picker:
+				ThemeManager.set_appearance_mode(ThemeManager.appearance_mode, true)
+				_continue_post_onboarding_flow()
+			elif was_daily_login and DisplayServer.get_name() != "headless":
+				_rebuild_menu.call_deferred()
+				_show_menu_extras.call_deferred()
+			else:
+				_rebuild_menu.call_deferred()
 			return
 		if _endless_modal != null and is_instance_valid(_endless_modal) and _endless_modal.visible:
 			AudioManager.play_ui_click()
@@ -144,9 +198,22 @@ func _process(delta: float) -> void:
 		_mosaic_strip.queue_redraw()
 
 
+func _apply_tall_screen_balance() -> void:
+	var margin: MarginContainer = get_node_or_null("SafeMargin")
+	if margin == null:
+		return
+	var vp_h: float = get_viewport_rect().size.y
+	var extra_h: float = maxf(0.0, vp_h - 1280.0)
+	var pad_add: int = int(round(minf(extra_h * 0.14, 48.0)))
+	ThemeManager.apply_safe_area_margins(margin, 24, 24 + pad_add, 24, 22 + pad_add)
+	var main_vbox: VBoxContainer = get_node_or_null("SafeMargin/MainVBox")
+	if main_vbox != null:
+		main_vbox.add_theme_constant_override("separation", 18 + int(round(minf(extra_h * 0.04, 14.0))))
+
+
 func _rebuild_menu() -> void:
 	var main_vbox: VBoxContainer = $SafeMargin/MainVBox
-	main_vbox.add_theme_constant_override("separation", 18)
+	_apply_tall_screen_balance()
 	for ch in main_vbox.get_children():
 		ch.queue_free()
 	if _endless_modal != null and is_instance_valid(_endless_modal):
@@ -312,14 +379,30 @@ func _rebuild_menu() -> void:
 	sub_grid.add_child(btn_daily)
 	action_vb.add_child(sub_grid)
 
-	# 7 Günlük Mozaik Rün Şeridi (kompakt seri takibi)
+	# 7 Günlük Mozaik Rün Şeridi (başlıklı kompakt seri takibi)
 	var mosaic_card := _make_flat_card()
+	var mosaic_vb := VBoxContainer.new()
+	mosaic_vb.add_theme_constant_override("separation", 6)
+	var mosaic_head := HBoxContainer.new()
+	var mosaic_title := ThemeManager.make_label("HAFTALIK MOZAİK", 16, "gold_light")
+	mosaic_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	mosaic_head.add_child(mosaic_title)
+	if GameState.daily_streak > 0:
+		mosaic_head.add_child(ThemeManager.make_label(ThemeManager.localize("%d gün seri") % GameState.daily_streak, 15, "text_dim"))
+	mosaic_vb.add_child(mosaic_head)
 	_mosaic_strip = Control.new()
-	_mosaic_strip.custom_minimum_size = Vector2(0, 72)
+	_mosaic_strip.custom_minimum_size = Vector2(0, 74)
 	_mosaic_strip.draw.connect(_draw_weekly_mosaic_strip)
-	mosaic_card.add_child(_mosaic_strip)
+	mosaic_vb.add_child(_mosaic_strip)
+	mosaic_card.add_child(mosaic_vb)
 	action_vb.add_child(mosaic_card)
 	main_vbox.add_child(action_vb)
+
+	# Uzun ekranlarda (ör. 20:9) aksiyon bloğu ile alt menü arasında dengeli nefes alanı
+	var mid_spacer := Control.new()
+	mid_spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	mid_spacer.size_flags_stretch_ratio = 0.25
+	main_vbox.add_child(mid_spacer)
 
 	# 4) ALT GEZİNTİ ÇUBUĞU (5 eşit simetrik sekme: Görev · Sezon · Lig · Klan · Profil)
 	var nav_bar := HBoxContainer.new()
@@ -386,7 +469,7 @@ func _make_nav_tab(icon_name: String, variant: String, badge_count: int, on_pres
 	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	b.custom_minimum_size = Vector2(0, 74)
 	col.add_child(b)
-	col.add_child(ThemeManager.make_label(str(names.get(icon_name, "")), 14, "text_dim", true))
+	col.add_child(ThemeManager.make_label(str(names.get(icon_name, "")), 17, "text_main", true))
 	b.pressed.connect(func() -> void:
 		AudioManager.play_sfx("ui_click")
 		on_press.call()
@@ -402,6 +485,7 @@ func _make_mode_button(txt: String, icon_name: String, variant: String, on_press
 	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	b.clip_text = true
 	b.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	ThemeManager.autofit_text(b, 24, 15)
 	b.pressed.connect(func() -> void:
 		AudioManager.play_sfx("ui_click")
 		on_press.call()
@@ -610,10 +694,12 @@ func _make_stat_pill(caption: String, big_num: String, sub_num: String, accent: 
 	var cap_lbl := ThemeManager.make_label(caption, 15, "text_dim", true)
 	cap_lbl.clip_text = true
 	cap_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	ThemeManager.autofit_text(cap_lbl, 15, 11)
 	var num_lbl := ThemeManager.make_label(big_num, 32, accent, true)
 	var sub_lbl := ThemeManager.make_label(sub_num, 16, "text_main", true)
 	sub_lbl.clip_text = true
 	sub_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	ThemeManager.autofit_text(sub_lbl, 16, 11)
 	vb.add_child(cap_lbl)
 	vb.add_child(num_lbl)
 	vb.add_child(sub_lbl)
@@ -681,3 +767,139 @@ func _draw_weekly_mosaic_strip() -> void:
 				18,
 				day_col
 			)
+
+
+# --- Menü açılışı: günlük bedava güçlendiriciler, açılan kalıcı ödüller, başlangıç paketi ---
+
+func _show_menu_extras() -> void:
+	if _active_overlay != null and is_instance_valid(_active_overlay):
+		return
+	# Günlük hediye her gün ilk menü açılışında hesaba eklenir (gecikse bile kaybolmasın);
+	# penceresi ise sıraya girer.
+	var perks: Array = AdManager.claim_daily_perks()
+	if not perks.is_empty():
+		AdManager.push_gift_notice({"title": "GÜNLÜK HEDİYEN", "lines": perks + [ThemeManager.localize("Reklam Yolu ödülü, her gün yenilenir.")], "icon": "gift", "name": "daily_gift"})
+	_run_extras_queue(build_extras_queue())
+
+
+## Gösterilecek pencere türleri, öncelik sırasıyla. İçerik gösterim anında alınır.
+static func build_extras_queue() -> Array:
+	var queue: Array = []
+	if not GameState.week_summary.is_empty():
+		queue.append("week")
+	if not AdManager._pending_notices.is_empty():
+		queue.append("notices")
+	for _i in range(AdManager.gift_backlog.size()):
+		queue.append("gift")
+	if GameState.should_auto_show_starter_pack():
+		queue.append("starter")
+	return queue
+
+
+## Hafta kapanışı penceresi: lig sırası, terfi/düşme, ödüller.
+func _week_summary_item(ws: Dictionary) -> Dictionary:
+	var tiers: Array = GameState.LEAGUE_TIERS
+	var from_i: int = clampi(int(ws.get("from", 0)), 0, tiers.size() - 1)
+	var to_i: int = clampi(int(ws.get("to", 0)), 0, tiers.size() - 1)
+	var lines: Array = []
+	var title: String = "HAFTA BİTTİ"
+	if int(ws.get("points", 0)) > 0:
+		lines.append(ThemeManager.localize("%s Ligi'nde %d. oldun") % [ThemeManager.localize(str(tiers[from_i]["name"])), int(ws.get("rank", 0))])
+	else:
+		lines.append(ThemeManager.localize("Geçen hafta hiç oynamadın."))
+	if to_i > from_i:
+		title = "TERFİ!"
+		lines.append(ThemeManager.localize("Yeni ligin: %s") % ThemeManager.localize(str(tiers[to_i]["name"])))
+	elif to_i < from_i:
+		lines.append(ThemeManager.localize("Bu hafta %s Ligi'ndesin. İlk 5'e gir, geri dön!") % ThemeManager.localize(str(tiers[to_i]["name"])))
+	else:
+		lines.append(ThemeManager.localize("Ligde kaldın. İlk 5 bir üst lige çıkar."))
+	if int(ws.get("coins", 0)) > 0:
+		lines.append(ThemeManager.localize("Lig ödülü: +%d altın") % int(ws.get("coins", 0)))
+	if int(ws.get("clan_coins", 0)) > 0:
+		lines.append(ThemeManager.localize("Açılmamış klan sandıkların: +%d altın") % int(ws.get("clan_coins", 0)))
+	var clan_boosters: Variant = ws.get("clan_boosters", [])
+	if typeof(clan_boosters) == TYPE_ARRAY and not (clan_boosters as Array).is_empty():
+		var b_names: Dictionary = {"hammer": "Çekiç", "rotate": "Döndür", "refresh": "Yenile", "bomb": "Bomba"}
+		var parts: Array = []
+		for bid in clan_boosters:
+			var bkey: String = str(bid)
+			parts.append("+1 " + ThemeManager.localize(str(b_names.get(bkey, bkey))))
+		lines.append(ThemeManager.localize("Klan sandığı güçlendiricileri: %s") % ", ".join(parts))
+	return {"title": title, "lines": lines, "icon": "star"}
+
+
+func _run_extras_queue(queue: Array) -> void:
+	if queue.is_empty():
+		return
+	if not modal_budget_left():
+		# Oturum sınırı doldu: kalanlar kaynağında bekler, sonraki açılışta gösterilir.
+		for k in queue:
+			note_modal_deferred(str(k))
+		return
+	var kind: String = str(queue.pop_front())
+	var item: Dictionary = {}
+	match kind:
+		"week":
+			var ws: Dictionary = GameState.pop_week_summary()
+			if not ws.is_empty():
+				item = _week_summary_item(ws)
+		"notices":
+			var notes: Array = AdManager.pop_notices()
+			if not notes.is_empty():
+				var lines: Array = []
+				for n in notes:
+					lines.append(ThemeManager.localize(str(n)))
+				item = {"title": "KALICI ÖDÜL AÇILDI!", "lines": lines, "icon": "star"}
+		"gift":
+			item = AdManager.pop_gift_notice()
+		"starter":
+			GameState.mark_starter_pack_shown()
+			note_modal_shown("starter")
+			_active_overlay = open_starter_pack_modal(self, func() -> void:
+				_active_overlay = null
+				_rebuild_menu.call_deferred()
+				_run_extras_queue(queue)
+			)
+			return
+	if item.is_empty():
+		_run_extras_queue(queue)
+		return
+	note_modal_shown(kind)
+	var m: Control = NoticeModalScript.new()
+	m.title_text = str(item["title"])
+	m.body_lines = item["lines"]
+	m.primary_text = "HARİKA"
+	m.icon_name = str(item.get("icon", "gift"))
+	_active_overlay = m
+	m.closed.connect(func() -> void:
+		_active_overlay = null
+		_rebuild_menu.call_deferred()
+		_run_extras_queue(queue)
+	)
+	add_child(m)
+
+
+## Başlangıç paketi teklifi. Mağaza da bunu kullanır. Pencereyi döndürür.
+static func open_starter_pack_modal(parent: Node, on_closed: Callable) -> Control:
+	var m: Control = NoticeModalScript.new()
+	m.title_text = "BAŞLANGIÇ PAKETİ"
+	m.body_lines = [
+		ThemeManager.localize("%d Altın + her güçlendiriciden %d tane") % [GameState.STARTER_PACK_COINS, GameState.STARTER_PACK_BOOSTERS],
+		ThemeManager.localize("Sadece bir kez · %d gün kaldı") % GameState.starter_pack_days_left(),
+	]
+	m.primary_text = ThemeManager.localize("SATIN AL") + " " + BillingManager.get_formatted_price(BillingManager.SKU_STARTER_PACK, BillingManager.STARTER_PACK_PRICE_LABEL)
+	m.secondary_text = "Belki sonra"
+	m.icon_name = "gift"
+	m.primary_pressed.connect(func() -> void:
+		AnalyticsManager.log_event("starter_pack_buy_tapped")
+		BillingManager.purchase_product(BillingManager.SKU_STARTER_PACK, func(ok: bool) -> void:
+			if ok and GameState.starter_pack_bought:  # paketi _grant_entitlement zaten verdi
+				AudioManager.play_sfx("purchase")
+		)
+	)
+	m.secondary_pressed.connect(func() -> void: AnalyticsManager.log_event("starter_pack_dismissed"))
+	m.closed.connect(on_closed)
+	AnalyticsManager.log_event("starter_pack_shown")
+	parent.add_child(m)
+	return m

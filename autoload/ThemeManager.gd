@@ -110,7 +110,7 @@ const THEMES: Dictionary = {
 	"obsidian_gold": {
 		"id": "obsidian_gold",
 		"name": "Obsidyen Altın",
-		"cost": 450,
+		"cost": 2000,
 		"bg_deep": Color("#18151B"),
 		"card_bg": Color("#231F28"),
 		"card_dark": Color("#1C1820"),
@@ -128,7 +128,7 @@ const THEMES: Dictionary = {
 	"glacier_rune": {
 		"id": "glacier_rune",
 		"name": "Buzul Rünü",
-		"cost": 650,
+		"cost": 3000,
 		"bg_deep": Color("#131B22"),
 		"card_bg": Color("#1B2731"),
 		"card_dark": Color("#162029"),
@@ -142,11 +142,47 @@ const THEMES: Dictionary = {
 		"cell_stroke": Color("#2B3E4D"),
 		"void_hole": Color("#0F161C"),
 		"accent_secondary": Color("#6AAED6")
+	},
+	"crimson_palace": {
+		"id": "crimson_palace",
+		"name": "Yakut Saray",
+		"cost": 4500,
+		"bg_deep": Color("#1D1014"),
+		"card_bg": Color("#2B171E"),
+		"card_dark": Color("#221218"),
+		"border_gold": Color("#E0A958"),
+		"gold_light": Color("#F6DFB0"),
+		"border_stone": Color("#4A2833"),
+		"text_main": Color("#F4EAEB"),
+		"text_dim": Color("#B99AA1"),
+		"cell_a": Color("#311B23"),
+		"cell_b": Color("#2A171E"),
+		"cell_stroke": Color("#482833"),
+		"void_hole": Color("#150B0E"),
+		"accent_secondary": Color("#E56B7A")
+	},
+	"celestial_amethyst": {
+		"id": "celestial_amethyst",
+		"name": "Göksel Ametist",
+		"cost": 6000,
+		"bg_deep": Color("#151124"),
+		"card_bg": Color("#211A36"),
+		"card_dark": Color("#1A142B"),
+		"border_gold": Color("#D8B4FE"),
+		"gold_light": Color("#F3E8FF"),
+		"border_stone": Color("#3B2E5E"),
+		"text_main": Color("#EFEAFA"),
+		"text_dim": Color("#A396C4"),
+		"cell_a": Color("#261E3F"),
+		"cell_b": Color("#201936"),
+		"cell_stroke": Color("#3A2E5E"),
+		"void_hole": Color("#0E0B19"),
+		"accent_secondary": Color("#A855F7")
 	}
 }
 
 ## Mağazada gösterilen temalar. pastel_light/pastel_dark karanlık mod ayarına göre seçilir.
-const THEME_ORDER: Array = ["pastel_light", "obsidian_gold", "glacier_rune"]
+const THEME_ORDER: Array = ["pastel_light", "obsidian_gold", "glacier_rune", "crimson_palace", "celestial_amethyst"]
 const FREE_THEME_IDS: Array = ["pastel_light", "pastel_dark", "pastel_midnight", "emerald_temple", ""]
 
 
@@ -154,10 +190,6 @@ const SETTINGS_PATH: String = "user://settings.cfg"
 const ICON_DIR: String = "res://assets/icons/"
 const ART_DIR: String = "res://assets/art/"
 const ART_ICONS: Dictionary = {
-	"hammer": "icon_hammer",
-	"rotate": "icon_rotate",
-	"refresh": "icon_refresh",
-	"bomb": "icon_bomb",
 	"coin": "icon_coin"
 }
 ## Yazı tipleri (OFL): dosyalar yoksa Godot'un varsayılan yazı tipi kullanılır.
@@ -209,6 +241,7 @@ const LOCALES: Dictionary = {
 		"sfx": "SES EFEKTLERİ",
 		"haptics": "TİTREŞİM",
 		"colorblind": "RENK KÖRÜ MODU",
+		"reduced_motion": "AZ HAREKET",
 		"restart": "YENİDEN BAŞLA",
 		"market": "PAZAR",
 		"stage_map": "BÖLÜM HARİTASI",
@@ -260,6 +293,7 @@ const LOCALES: Dictionary = {
 		"sfx": "SOUND EFFECTS",
 		"haptics": "VIBRATION",
 		"colorblind": "COLORBLIND MODE",
+		"reduced_motion": "REDUCED MOTION",
 		"restart": "RESTART",
 		"market": "SHOP",
 		"stage_map": "STAGE MAP",
@@ -311,6 +345,7 @@ const LOCALES: Dictionary = {
 		"sfx": "EFECTOS DE SONIDO",
 		"haptics": "VIBRACIÓN",
 		"colorblind": "MODO DALTÓNICO",
+		"reduced_motion": "MOVIMIENTO REDUCIDO",
 		"restart": "REINICIAR",
 		"market": "TIENDA",
 		"stage_map": "MAPA",
@@ -362,6 +397,7 @@ const LOCALES: Dictionary = {
 		"sfx": "EFEITOS SONOROS",
 		"haptics": "VIBRAÇÃO",
 		"colorblind": "MODO DALTÔNICO",
+		"reduced_motion": "MOVIMENTO REDUZIDO",
 		"restart": "REINICIAR",
 		"market": "LOJA",
 		"stage_map": "MAPA",
@@ -413,6 +449,7 @@ const LOCALES: Dictionary = {
 		"sfx": "SOUNDEFFEKTE",
 		"haptics": "VIBRATION",
 		"colorblind": "FARBENBLIND-MODUS",
+		"reduced_motion": "WENIGER BEWEGUNG",
 		"restart": "NEUSTART",
 		"market": "SHOP",
 		"stage_map": "KARTE",
@@ -464,6 +501,7 @@ const LOCALES: Dictionary = {
 		"sfx": "EFFETS SONORES",
 		"haptics": "VIBRATION",
 		"colorblind": "MODE DALTONIEN",
+		"reduced_motion": "MOUVEMENTS RÉDUITS",
 		"restart": "RECOMMENCER",
 		"market": "BOUTIQUE",
 		"stage_map": "CARTE",
@@ -515,6 +553,7 @@ const LOCALES: Dictionary = {
 		"sfx": "ЗВУКОВЫЕ ЭФФЕКТЫ",
 		"haptics": "ВИБРАЦИЯ",
 		"colorblind": "ДАЛЬТОНИЗМ",
+		"reduced_motion": "МЕНЬШЕ АНИМАЦИИ",
 		"restart": "ЗАНОВО",
 		"market": "МАГАЗИН",
 		"stage_map": "КАРТА",
@@ -566,6 +605,7 @@ const LOCALES: Dictionary = {
 		"sfx": "効果音",
 		"haptics": "振動",
 		"colorblind": "色覚サポート",
+		"reduced_motion": "視差効果を減らす",
 		"restart": "やり直す",
 		"market": "ショップ",
 		"stage_map": "マップ",
@@ -617,6 +657,7 @@ const LOCALES: Dictionary = {
 		"sfx": "효과음",
 		"haptics": "진동",
 		"colorblind": "색약 모드",
+		"reduced_motion": "동작 줄이기",
 		"restart": "다시 시작",
 		"market": "상점",
 		"stage_map": "맵",
@@ -668,6 +709,7 @@ const LOCALES: Dictionary = {
 		"sfx": "音效",
 		"haptics": "震动",
 		"colorblind": "色盲模式",
+		"reduced_motion": "减少动态效果",
 		"restart": "重新开始",
 		"market": "商店",
 		"stage_map": "地图",
@@ -691,7 +733,11 @@ const LOCALES: Dictionary = {
 	}
 }
 
+const SafeAreaScript := preload("res://scripts/SafeArea.gd")
+
 var colorblind_mode: bool = false
+## Az hareket: ekran sarsıntısı, büyük parlamalar ve uzun animasyonlar kısılır. Oynanış/puan aynı kalır.
+var reduced_motion: bool = false
 ## Ücretsiz pastel temanın görünüm modu: "light" (Aydınlık), "dark" (Karanlık), "midnight" (Midnight AMOLED)
 var appearance_mode: String = "light"
 var has_chosen_appearance: bool = false
@@ -702,10 +748,92 @@ var font_display: Font = null
 var _icon_cache: Dictionary = {}
 
 
+## Dokunma alanı alt sınırı (görüntü birimi; 720 genişlikte ~37 dp). Her düğmeye
+## otomatik uygulanır; küçük kalması gereken bir düğme "touch_exempt" meta'sı ile çıkarılır.
+const TOUCH_MIN: float = 64.0
+
+
 func _ready() -> void:
+	get_tree().node_added.connect(_on_node_added_touch)
 	_load_accessibility_settings()
 	RenderingServer.set_default_clear_color(get_color("bg_deep"))
 	_setup_fonts()
+
+
+func _on_node_added_touch(n: Node) -> void:
+	if n is BaseButton:
+		_enforce_touch_min.call_deferred(n)
+
+
+func _enforce_touch_min(b: BaseButton) -> void:
+	if not is_instance_valid(b) or b.has_meta("touch_exempt"):
+		return
+	var m: Vector2 = b.custom_minimum_size
+	if m.x < TOUCH_MIN or m.y < TOUCH_MIN:
+		b.custom_minimum_size = Vector2(maxf(m.x, TOUCH_MIN), maxf(m.y, TOUCH_MIN))
+
+
+## Lig/klan rakiplerinin gerçek oyuncu olmadığını dürüstçe söyleyen sade not satırı.
+func make_bot_notice(txt: String) -> Label:
+	var l := make_label(localize(txt), 15, "text_dim", true)
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.name = "BotNotice"
+	return l
+
+
+## Uzun metin (ör. Rusça/Almanca) kesilmesin: yazı sığana kadar punto küçülür
+## (en az min_size). Boyut değişince kendini yeniler. Button ve Label için.
+func autofit_text(ctrl: Control, base_size: int, min_size: int = 13) -> void:
+	if ctrl == null:
+		return
+	ctrl.set_meta("fit_base", base_size)
+	ctrl.set_meta("fit_min", min_size)
+	if not ctrl.has_meta("fit_hooked"):
+		ctrl.set_meta("fit_hooked", true)
+		ctrl.resized.connect(_refit_text.bind(ctrl))
+	_refit_text(ctrl)
+
+
+func fit_font_size(ctrl: Control, txt: String, avail_w: float, base_size: int, min_size: int) -> int:
+	var font: Font = ctrl.get_theme_font("font")
+	if font == null or avail_w <= 1.0 or txt == "":
+		return base_size
+	var fs: int = base_size
+	while fs > min_size:
+		var w: float = 0.0
+		for line in txt.split("
+"):
+			w = maxf(w, font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x)
+		if w <= avail_w:
+			break
+		fs -= 1
+	return fs
+
+
+func _refit_text(ctrl: Control) -> void:
+	if not is_instance_valid(ctrl):
+		return
+	var txt: String = ""
+	var avail: float = ctrl.size.x
+	if ctrl is Button:
+		var b: Button = ctrl
+		txt = b.text
+		var sb: StyleBox = b.get_theme_stylebox("normal")
+		if sb != null:
+			avail -= sb.get_margin(SIDE_LEFT) + sb.get_margin(SIDE_RIGHT)
+		if b.icon != null:
+			var iw: float = float(b.icon.get_width())
+			var maxw: int = b.get_theme_constant("icon_max_width")
+			if maxw > 0:
+				iw = minf(iw, float(maxw))
+			avail -= iw + float(b.get_theme_constant("h_separation"))
+	elif ctrl is Label:
+		txt = (ctrl as Label).text
+	else:
+		return
+	var fs: int = fit_font_size(ctrl, txt, avail - 2.0, int(ctrl.get_meta("fit_base", 20)), int(ctrl.get_meta("fit_min", 13)))
+	if ctrl.get_theme_font_size("font_size") != fs:
+		ctrl.add_theme_font_size_override("font_size", fs)
 
 
 func _detect_device_lang() -> String:
@@ -719,6 +847,8 @@ func _load_accessibility_settings() -> void:
 	var cfg := ConfigFile.new()
 	if cfg.load(SETTINGS_PATH) == OK:
 		colorblind_mode = bool(cfg.get_value("accessibility", "colorblind_mode", false))
+		var rm_v: Variant = cfg.get_value("accessibility", "reduced_motion", false)
+		reduced_motion = bool(rm_v) if typeof(rm_v) in [TYPE_BOOL, TYPE_INT] else false
 		dark_mode = bool(cfg.get_value("display", "dark_mode", false))
 		appearance_mode = str(cfg.get_value("display", "appearance_mode", "dark" if dark_mode else "light"))
 		if not (appearance_mode in ["light", "dark", "midnight"]):
@@ -817,6 +947,15 @@ func toggle_colorblind_mode() -> bool:
 	cfg.save(SETTINGS_PATH)
 	theme_changed.emit(GameState.active_theme)
 	return colorblind_mode
+
+
+func toggle_reduced_motion() -> bool:
+	reduced_motion = not reduced_motion
+	var cfg := ConfigFile.new()
+	cfg.load(SETTINGS_PATH)
+	cfg.set_value("accessibility", "reduced_motion", reduced_motion)
+	cfg.save(SETTINGS_PATH)
+	return reduced_motion
 
 
 const FONT_ROUND_PATH: String = "res://assets/fonts/Fredoka-Variable.ttf"
@@ -1144,6 +1283,19 @@ func make_button(
 	return b
 
 
+## Tüm ekranlarda aynı tip, konum ve boyutta tutarlı geri butonu üretir.
+func make_back_button(on_press: Callable = Callable()) -> Button:
+	var btn := make_button("", 22, "stone", 18, "back")
+	btn.custom_minimum_size = Vector2(64, 54)
+	btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	if on_press.is_valid():
+		btn.pressed.connect(func() -> void:
+			AudioManager.play_sfx("ui_click")
+			on_press.call()
+		)
+	return btn
+
+
 func attach_press_tween(btn: Button) -> void:
 	btn.resized.connect(func() -> void:
 		btn.pivot_offset = btn.size * 0.5
@@ -1185,6 +1337,7 @@ func make_label(
 
 
 ## Tüm sahnelerde çentik / durum çubuğu / alt navigasyon boşluğunu güvenli uygular.
+## Hesap tek yerde: scripts/SafeArea.gd. Ekran boyutu/yönü değişince kendini yeniler.
 func apply_safe_area_margins(
 	margin: MarginContainer,
 	base_left: int = 24,
@@ -1194,22 +1347,17 @@ func apply_safe_area_margins(
 ) -> void:
 	if margin == null:
 		return
-	var safe: Rect2i = DisplayServer.get_display_safe_area()
-	var screen_sz: Vector2i = DisplayServer.screen_get_size()
-	var top_pad: int = base_top
-	var bot_pad: int = base_bottom
-	var left_pad: int = base_left
-	var right_pad: int = base_right
-	if screen_sz.y > 0 and safe.size.y > 0:
-		var scale_y: float = 1280.0 / float(screen_sz.y)
-		var scale_x: float = 720.0 / float(maxi(1, screen_sz.x))
-		top_pad = maxi(base_top, int(round(float(safe.position.y) * scale_y)) + 10)
-		var bot_inset: int = maxi(0, screen_sz.y - (safe.position.y + safe.size.y))
-		bot_pad = maxi(base_bottom, int(round(float(bot_inset) * scale_y)) + 10)
-		left_pad = maxi(base_left, int(round(float(safe.position.x) * scale_x)) + 8)
-		var right_inset: int = maxi(0, screen_sz.x - (safe.position.x + safe.size.x))
-		right_pad = maxi(base_right, int(round(float(right_inset) * scale_x)) + 8)
-	margin.add_theme_constant_override("margin_left", left_pad)
-	margin.add_theme_constant_override("margin_top", top_pad)
-	margin.add_theme_constant_override("margin_right", right_pad)
-	margin.add_theme_constant_override("margin_bottom", bot_pad)
+	SafeAreaScript.apply(margin, base_left, base_top, base_right, base_bottom)
+	margin.set_meta("safe_base", [base_left, base_top, base_right, base_bottom])
+	if margin.is_inside_tree() and not margin.has_meta("safe_hooked"):
+		margin.set_meta("safe_hooked", true)
+		var vp: Viewport = margin.get_viewport()
+		var cb := func() -> void:
+			if is_instance_valid(margin) and margin.is_inside_tree():
+				var b: Array = margin.get_meta("safe_base", [24, 24, 24, 22])
+				SafeAreaScript.apply(margin, int(b[0]), int(b[1]), int(b[2]), int(b[3]))
+		vp.size_changed.connect(cb)
+		margin.tree_exiting.connect(func() -> void:
+			if is_instance_valid(vp) and vp.size_changed.is_connected(cb):
+				vp.size_changed.disconnect(cb)
+		)

@@ -65,6 +65,9 @@ var _free_btns: Dictionary = {}    # {tier: Button}
 var _prem_btns: Dictionary = {}    # {tier: Button}
 var _summit_lbl: Label = null
 var _initial_scroll_done: bool = false
+const DECO_FRAME_SEC: float = 1.0 / 30.0
+var _deco_acc: float = 0.0
+var _last_drawn_scroll: int = -999999
 
 
 func _ready() -> void:
@@ -74,9 +77,11 @@ func _ready() -> void:
 	_bg_canvas.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_bg_canvas.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_bg_canvas.draw.connect(_draw_stone_wall_backdrop)
+	_bg_canvas.resized.connect(_bg_canvas.queue_redraw)
 	add_child(_bg_canvas)
 	move_child(_bg_canvas, 0)
 
+	AnalyticsManager.log_event("bp_open", {"tier": BattlePass.get_tier(), "season": BattlePass.season_id, "premium": BattlePass.premium})
 	_build_ui()
 	if has_node("SafeMargin"):
 		ThemeManager.apply_safe_area_margins($SafeMargin)
@@ -122,17 +127,26 @@ func _safe_load_tex(path: String) -> Texture2D:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
 		AudioManager.play_ui_click()
-		get_tree().change_scene_to_file("res://scenes/MainMenu.tscn")
+		get_tree().change_scene_to_file.call_deferred("res://scenes/MainMenu.tscn")
 
 
 func _process(delta: float) -> void:
 	_time_acc += delta
-	if _bg_canvas != null and is_instance_valid(_bg_canvas):
-		_bg_canvas.queue_redraw()
+	# Taş duvar ve XP çubuğu sabittir: her kare değil, sadece değişince çizilir.
+	# Yavaş süs animasyonları (sarmaşık nabzı, kart parıltısı) saniyede 30 kez
+	# yenilenir; kaydırırken anında. Telefonda pili ve ısınmayı azaltır.
+	var scrolled: bool = _scroll != null and _scroll.scroll_vertical != _last_drawn_scroll
+	_deco_acc += delta
+	var deco_tick: bool = scrolled or _deco_acc >= DECO_FRAME_SEC
+	if scrolled and _scroll != null:
+		_last_drawn_scroll = _scroll.scroll_vertical
+	if _scroll != null and _scroll.scroll_vertical != _last_synced_scroll:
+		_sync_visible_cards()
+	if not deco_tick:
+		return
+	_deco_acc = 0.0
 	if _track_canvas != null and is_instance_valid(_track_canvas):
 		_track_canvas.queue_redraw()
-	if _xp_bar_canvas != null and is_instance_valid(_xp_bar_canvas):
-		_xp_bar_canvas.queue_redraw()
 	if _premium_btn != null and is_instance_valid(_premium_btn) and _premium_btn.get_child_count() > 0:
 		(_premium_btn.get_child(0) as Control).queue_redraw()
 
@@ -156,10 +170,7 @@ func _build_ui() -> void:
 	var top_bar := HBoxContainer.new()
 	top_bar.add_theme_constant_override("separation", 10)
 
-	var back_btn := _make_moss_stone_button("", 22, "back")
-	back_btn.custom_minimum_size = Vector2(64, 54)
-	back_btn.pressed.connect(func() -> void:
-		AudioManager.play_ui_click()
+	var back_btn := ThemeManager.make_back_button(func() -> void:
 		get_tree().change_scene_to_file("res://scenes/MainMenu.tscn")
 	)
 	top_bar.add_child(back_btn)
@@ -198,6 +209,7 @@ func _build_ui() -> void:
 	_xp_bar_canvas = Control.new()
 	_xp_bar_canvas.custom_minimum_size = Vector2(0, 18)
 	_xp_bar_canvas.draw.connect(_draw_glowing_xp_bar)
+	_xp_bar_canvas.resized.connect(_xp_bar_canvas.queue_redraw)
 	prog_vb.add_child(_xp_bar_canvas)
 
 	var action_hb := HBoxContainer.new()
@@ -215,9 +227,13 @@ func _build_ui() -> void:
 	)
 	_premium_btn.add_child(prem_shimmer)
 	_premium_btn.pressed.connect(func() -> void:
+		if BattlePass.premium:
+			return
 		_premium_btn.disabled = true
+		# Premium'u BillingManager._grant_entitlement zaten verir; burada tekrar purchase_premium()
+		# çağrılırsa false döner, düğme yeniden açılır ve oyuncu ikinci kez ödeme yapabilir.
 		BillingManager.purchase_product(BillingManager.SKU_PREMIUM_PASS, func(ok: bool) -> void:
-			if ok and BattlePass.purchase_premium():
+			if ok and BattlePass.premium:
 				AudioManager.play_purchase()
 				_show_toast(ThemeManager.localize("PREMIUM AÇILDI!"), Color("#FDE68A"))
 			else:
@@ -270,6 +286,8 @@ func _build_ui() -> void:
 	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_ALWAYS
 	_scroll.follow_focus = false
+	# Görünür alan kaydırma olmadan da değişebilir (bölünmüş ekran, pencere boyutu): kartları yenile.
+	_scroll.resized.connect(func() -> void: _sync_visible_cards.call_deferred(true))
 
 	_track_canvas = Control.new()
 	_track_canvas.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -426,6 +444,8 @@ func _refresh() -> void:
 	_claim_all_btn.visible = many
 	_premium_btn.visible = not (many and BattlePass.premium)
 
+	if _xp_bar_canvas != null:
+		_xp_bar_canvas.queue_redraw()
 	var saved_scroll: int = _scroll.scroll_vertical if _scroll != null else 0
 	_rebuild_track_nodes()
 	if _scroll != null:
@@ -459,16 +479,76 @@ func _rebuild_track_nodes() -> void:
 	_summit_lbl.size = Vector2(440, 36)
 	_track_canvas.add_child(_summit_lbl)
 
-	for t in range(1, BattlePass.TIER_COUNT + 1):
+	_sync_visible_cards(true)
+
+
+## --- Sanallaştırma: sadece görünen kademelerin kartları var ---
+## 50 kademe × 2 kart yerine ekranda görünen ~8 kademe + iki yanda tampon kurulur;
+## kaydırınca yeni girenler oluşturulur, uzaklaşanlar silinir.
+const CARD_BUFFER_ROWS: int = 3
+var _last_synced_scroll: int = -999999
+
+
+func visible_tier_range() -> Vector2i:
+	var total_h: float = _track_canvas.custom_minimum_size.y if _track_canvas != null else 0.0
+	var view_h: float = _scroll.size.y if (_scroll != null and _scroll.size.y > 10.0) else 1400.0
+	var top_y: float = float(_scroll.scroll_vertical) if _scroll != null else 0.0
+	var bot_y: float = top_y + view_h
+	# knot.y = total_h - BOTTOM_PAD - (t - 1) * ROW_H
+	var t_hi: int = int(ceil((total_h - BOTTOM_PAD - top_y) / ROW_H)) + 1 + CARD_BUFFER_ROWS
+	var t_lo: int = int(floor((total_h - BOTTOM_PAD - bot_y) / ROW_H)) + 1 - CARD_BUFFER_ROWS
+	return Vector2i(clampi(t_lo, 1, BattlePass.TIER_COUNT), clampi(t_hi, 1, BattlePass.TIER_COUNT))
+
+
+func _sync_visible_cards(force: bool = false) -> void:
+	if _track_canvas == null or not is_instance_valid(_track_canvas):
+		return
+	var cur_scroll: int = _scroll.scroll_vertical if _scroll != null else 0
+	if not force and absi(cur_scroll - _last_synced_scroll) < int(ROW_H * 0.5) and not _free_btns.is_empty():
+		return
+	_last_synced_scroll = cur_scroll
+	var rng_t: Vector2i = visible_tier_range()
+	# Uzaklaşanları sil
+	for t in _free_btns.keys():
+		if int(t) < rng_t.x or int(t) > rng_t.y:
+			for d in [_free_btns, _prem_btns]:
+				var b: Button = d.get(t, null)
+				if b != null and is_instance_valid(b):
+					b.queue_free()
+				d.erase(t)
+	# Yeni girenleri kur
+	var added: bool = false
+	for t in range(rng_t.x, rng_t.y + 1):
+		if _free_btns.has(t):
+			continue
 		var free_btn := _create_reward_card(t, false)
 		_track_canvas.add_child(free_btn)
 		_free_btns[t] = free_btn
-
 		var prem_btn := _create_reward_card(t, true)
 		_track_canvas.add_child(prem_btn)
 		_prem_btns[t] = prem_btn
+		added = true
+	var alive: Array = []
+	for e in _card_overlays:
+		var ov: Control = e["ov"]
+		if is_instance_valid(ov) and not ov.get_parent().is_queued_for_deletion():
+			alive.append(e)
+	_card_overlays = alive
+	if added or force:
+		_layout_track_nodes()
+	else:
+		_rebuild_claimable_list()
 
-	_layout_track_nodes()
+
+func _rebuild_claimable_list() -> void:
+	_claimable_nodes.clear()
+	for t in _free_btns.keys():
+		var fb: Button = _free_btns[t]
+		if is_instance_valid(fb) and not fb.is_queued_for_deletion() and BattlePass.can_claim(int(t), false):
+			_claimable_nodes.append({"btn": fb, "base_y": fb.position.y, "phase": float(t) * 0.6})
+		var pb: Button = _prem_btns.get(t, null)
+		if pb != null and is_instance_valid(pb) and not pb.is_queued_for_deletion() and BattlePass.can_claim(int(t), true):
+			_claimable_nodes.append({"btn": pb, "base_y": pb.position.y, "phase": float(t) * 0.6 + 1.4})
 
 
 func _layout_track_nodes() -> void:
@@ -481,8 +561,8 @@ func _layout_track_nodes() -> void:
 		_summit_lbl.position = Vector2((w - _summit_lbl.size.x) * 0.5, 22.0)
 
 	_claimable_nodes.clear()
-	for t in range(1, BattlePass.TIER_COUNT + 1):
-		var knot: Vector2 = _get_tier_knot(t)
+	for t in _free_btns.keys():
+		var knot: Vector2 = _get_tier_knot(int(t))
 		var free_btn: Button = _free_btns.get(t, null)
 		var prem_btn: Button = _prem_btns.get(t, null)
 
@@ -512,6 +592,7 @@ func _create_reward_card(t: int, is_premium_track: bool) -> Button:
 	btn.mouse_filter = Control.MOUSE_FILTER_PASS
 	btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	btn.clip_text = true
+	btn.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	btn.add_theme_font_size_override("font_size", 22)
 	btn.add_theme_color_override("font_outline_color", Color(0.02, 0.05, 0.04, 0.85))
 	btn.add_theme_constant_override("outline_size", 0 if _flat else 4)
@@ -580,6 +661,7 @@ func _create_reward_card(t: int, is_premium_track: bool) -> Button:
 		btn.add_theme_color_override(st, icon_col)
 
 	ThemeManager.attach_press_tween(btn)
+	ThemeManager.autofit_text(btn, 22, 14)
 
 	# Üst katman: Alındı yeşil tik + halka, Alınabilir altın+yeşil enerji,
 	# Premium: geçilmiş ama premium olmadığı için kaçırılan kademede zincir (yazı açık kalır),

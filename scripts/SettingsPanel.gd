@@ -149,6 +149,14 @@ func _build_ui() -> void:
 	)
 	prefs_vb.add_child(cb_btn)
 
+	var rm_btn := _make_toggle_row(ThemeManager.t("reduced_motion"), ThemeManager.reduced_motion)
+	rm_btn.pressed.connect(func() -> void:
+		AudioManager.play_ui_click()
+		var rm_on: bool = ThemeManager.toggle_reduced_motion()
+		_update_toggle_row(rm_btn, ThemeManager.t("reduced_motion"), rm_on)
+	)
+	prefs_vb.add_child(rm_btn)
+
 	var dm_btn := ThemeManager.make_button("%s   ·   %s" % [ThemeManager.localize("TEMA"), ThemeManager.get_appearance_label()], 22, "emerald" if ThemeManager.dark_mode else "stone", 16)
 	dm_btn.custom_minimum_size = Vector2(0, 70)
 	dm_btn.pressed.connect(func() -> void:
