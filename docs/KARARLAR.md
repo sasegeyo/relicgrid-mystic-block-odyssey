@@ -1,6 +1,6 @@
 # RelicGrid: karar kayıtları
 
-Proje sahiplerinin (sasegeyo ve baranata) aldığı bütün kararlar burada toplandı. Kararlar başka belgelere
+Proje sahiplerinin (sasegeyo ve baranata) aldığı bütün kararlar burada toplandı. Kararların hangi iş sırasında ve neden alındığını [`docs/YAPILANLAR.md`](YAPILANLAR.md) anlatıyor. Kararlar başka belgelere
 dağılmıştı; ayrıntı için her maddenin yanında kaynak belge var.
 
 **Ajanlar için:**
@@ -93,7 +93,7 @@ Bunlar önerilerdir. **Onay gelmeden uygulanmaz.** Ayrıntı ve ölçümler `doc
 | B7 | İlk 140 Macera bölümünde yıldız almak kolay | `LevelGenerator.PAR_SLACK_EARLY = 1.3` | Biraz sıkılaştırmak (Günlük'e dokunmadan) |
 | B8 | VIP fiyatı ve Play Console ürünü (`relicgrid_vip`) | Belirlenmedi | Proje sahiplerinin kararı |
 | B9 | Taş kaplamaları ve tema fiyatları (Grup 22, 15.3) | Tasarım notu hazır | `docs/TEMA_FIKIRLERI.md` |
-| B10 | Özel Sonsuz'da 200. hamle civarında zorluk duvarı (16.5) | Yeniden ölçülmeli | Önce ölçüm, sonra karar |
+| B10 | ~~Özel Sonsuz'da 200. hamle duvarı (16.5)~~ | **Kapandı:** ölçüldü, duvar yok (30 oyun, ortanca 239 hamle, PR #17) | Karar gerekmiyor |
 | B11 | Sezon Kartı'na 1/3/5 gün ek süre satışı | Fikir | Karar yok |
 
 ## 4. Yayından önce yapılacak büyük işler (karar değil, iş)

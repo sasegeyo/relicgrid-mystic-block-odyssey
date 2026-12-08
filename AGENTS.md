@@ -1,8 +1,13 @@
 # RelicGrid: yapay zekâ ajanları için başlangıç dosyası
 
 Bu dosya, bu depoda çalışan her yapay zekâ ajanı için yazıldı: Antigravity, Claude, Gemini, Codex ve diğerleri.
-**İşe başlamadan önce bu dosyayı baştan sona oku.** Sonra yapacağın işe göre aşağıdaki "Hangi belge ne için"
-tablosundan ilgili belgeyi aç.
+**İşe başlamadan önce bu dosyayı baştan sona oku.** Sonra şu iki belgeyi oku:
+
+- **[`docs/YAPILANLAR.md`](docs/YAPILANLAR.md):** Baran ve Claude'un bugüne kadar yaptığı her şey, PR PR, verilen kararlarla birlikte.
+  Oyunda bir şey sana tuhaf geliyorsa büyük ihtimalle bilerek öyle yapıldı; nedeni orada.
+- **[`docs/KARARLAR.md`](docs/KARARLAR.md):** bütün kararlar tek tabloda: alınan, reddedilen, onay bekleyen.
+
+Yapacağın işe göre diğer belgeler için aşağıdaki "Hangi belge ne için" tablosuna bak.
 
 Son güncelleme: 8 Aralık 2026.
 
@@ -135,6 +140,7 @@ Bunlar proje sahiplerinin kararı. Gerekçeleri ve tarihleri `docs/KARARLAR.md` 
 
 | Belge | Ne zaman oku |
 |---|---|
+| `docs/YAPILANLAR.md` | **Her zaman.** Baran ve Claude'un yaptığı işler ve kararların hikâyesi (PR #1–#17) |
 | `docs/KARARLAR.md` | **Her zaman.** Alınmış ve reddedilmiş kararlar, onay bekleyenler (tek yerde) |
 | `docs/ANTIGRAVITY_GOREVLERI.md` | Antigravity'nin görevleri (Türkçe font, SDK, release) ve dosya sahipliği |
 | `docs/YOL_HARITASI.md` | Grupların sırası, aşamalar, başarı ölçütleri |

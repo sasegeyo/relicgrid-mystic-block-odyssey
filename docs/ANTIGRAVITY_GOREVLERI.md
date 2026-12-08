@@ -3,7 +3,7 @@
 Bu dosya, RelicGrid'in Play Store'a hazırlanması için **senin (Antigravity) yapacağın işleri** anlatıyor. Oyunun iç işleri (hatalar, performans, arayüz, ekonomi, oynanış) aynı anda başka bir yapay zekâ (Claude) tarafından ayrı dallarda yapılıyor. Bu yüzden **dosya sahipliği kurallarına** (bölüm 3) mutlaka uy.
 
 > **Durum (8 Aralık 2026):** PR #5 ve sonrasındaki bütün PR'lar (#6–#17) `main`'e birleşti. Güncel `main`'den başlayabilirsin.
-> Önce kökteki `AGENTS.md` dosyasını, sonra `docs/KARARLAR.md` dosyasını oku. Kurallar, kararlar ve onay bekleyenler orada.
+> Önce kökteki `AGENTS.md`, sonra `docs/YAPILANLAR.md` (Baran ve Claude'un yaptıkları ve kararları), sonra `docs/KARARLAR.md` dosyasını oku. Kurallar, kararlar ve onay bekleyenler orada.
 > Bu dosyadaki kurallarla çelişen bir şey görürsen `AGENTS.md` ve `docs/KARARLAR.md` geçerlidir.
 
 Genel plan: `docs/YOL_HARITASI.md`. Senin grupların: **18a, 19, 21, cihaz testi**, karar verilirse **20**.

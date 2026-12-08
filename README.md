@@ -2,7 +2,7 @@
 
 **RelicGrid: Mystic Block Odyssey**, Godot 4 (GDScript) ile geliştirilmiş mobil öncelikli taktiksel bir 8×8 / 9×9 blok bulmaca oyunudur.
 
-> **Yapay zekâ ajanları ve yeni geliştiriciler:** önce [`AGENTS.md`](AGENTS.md), sonra [`docs/KARARLAR.md`](docs/KARARLAR.md).
+> **Yapay zekâ ajanları ve yeni geliştiriciler:** önce [`AGENTS.md`](AGENTS.md), sonra [`docs/YAPILANLAR.md`](docs/YAPILANLAR.md) (Baran ve Claude'un yaptıkları ve kararları), sonra [`docs/KARARLAR.md`](docs/KARARLAR.md).
 
 ## Özellikler
 - **Blok bulmaca:** 8×8 ve 9×9 tahtalar, değişken tapınak mimarileri, hayalet önizleme, kombo zinciri, Fever ve tahta temizleme anları.
