@@ -81,7 +81,7 @@ func _rebuild_shop() -> void:
 
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	ThemeManager.enable_touch_scroll(scroll)
 
 	var content_vb := VBoxContainer.new()
 	content_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL

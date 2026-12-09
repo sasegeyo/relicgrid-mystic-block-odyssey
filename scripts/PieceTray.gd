@@ -23,8 +23,9 @@ const AC_SYNC_BUDGET_USEC: int = 60000  # bot/test: aynı karede, geniş sınır
 const AC_THREAD_BUDGET_USEC: int = 40000  # oyunda arka planda: işlemciyi boşuna meşgul etmesin
 ## Block Blast gibi: parça parmakla birebir (1:1) hareket eder, parmağın biraz üstünde durur.
 const DRAG_SENSITIVITY: float = 1.0
-## Parçanın alt kenarı ile parmak arasındaki boşluk (hücre cinsinden).
+## Parçanın alt kenarı ile parmak arasındaki boşluk (hücre cinsinden) ve en az 70 px dokunma ofseti.
 const LIFT_GAP_CELLS: float = 0.9
+const MIN_TOUCH_LIFT_PX: float = 70.0
 
 @export var lift_only_on_touch: bool = true
 
@@ -85,7 +86,7 @@ func _process(delta: float) -> void:
 	var dirty: bool = (_dragging_slot >= 0) or rotate_mode_active
 	for i in range(SLOT_COUNT):
 		if _slot_spawn_scales[i] < 1.0:
-			_slot_spawn_scales[i] = minf(1.0, _slot_spawn_scales[i] + delta * 45.0)
+			_slot_spawn_scales[i] = minf(1.0, _slot_spawn_scales[i] + delta * 85.0)
 			dirty = true
 
 	if _dragging_slot >= 0 and _drag_scale < 1.0:
@@ -93,7 +94,7 @@ func _process(delta: float) -> void:
 		dirty = true
 
 	if _return_anim_slot >= 0:
-		_return_anim_t = minf(1.0, _return_anim_t + delta * 38.0)
+		_return_anim_t = minf(1.0, _return_anim_t + delta * 65.0)
 		dirty = true
 		if _return_anim_t >= 1.0:
 			_return_anim_slot = -1
@@ -686,7 +687,7 @@ func _find_closest_hit_slot(local_pos: Vector2) -> int:
 	for i in range(SLOT_COUNT):
 		if slots[i].is_empty():
 			continue
-		var r: Rect2 = _get_slot_rect(i).grow(10.0)
+		var r: Rect2 = _get_slot_rect(i).grow(18.0)
 		if r.has_point(local_pos):
 			var d: float = local_pos.distance_squared_to(r.get_center())
 			if d < best_dist:
@@ -706,7 +707,8 @@ func _get_active_lift_offset() -> Vector2:
 	if _dragging_slot >= 0 and not slots[_dragging_slot].is_empty():
 		piece_h = float(slots[_dragging_slot]["height"]) * (cell_sz + gap) - gap
 	var lift_gap: float = float(AnalyticsManager.ab_value("lift_gap", LIFT_GAP_CELLS))  # A/B testi
-	return Vector2(0.0, -(piece_h * 0.5 + cell_sz * lift_gap)) * _drag_lift_t
+	var lift_px: float = maxf(MIN_TOUCH_LIFT_PX + piece_h * 0.5, piece_h * 0.5 + cell_sz * lift_gap)
+	return Vector2(0.0, -lift_px) * _drag_lift_t
 
 
 ## Sürüklenen parçanın ekrandaki merkezi: parmak hareketi DRAG_SENSITIVITY ile büyütülür.

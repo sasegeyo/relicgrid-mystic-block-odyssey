@@ -452,11 +452,14 @@ static func _draw_plump_tile(canvas: CanvasItem, rect: Rect2, pal: Dictionary, p
 static func _draw_faceted_tile(canvas: CanvasItem, rect: Rect2, pal: Dictionary, palette_id: String, rune_id: int, alpha: float, gold_pulse: float, is_special_rune: bool) -> void:
 	var sz: float = rect.size.x
 	var r: Rect2 = rect.grow(-0.5)
-	var e: float = clampf(sz * 0.16, 2.5, 9.0)
 	var c_fill: Color = pal["fill"]
+	var a: float = alpha
+	if r.size.x <= 4.0 or r.size.y <= 4.0:
+		canvas.draw_rect(rect, Color(c_fill.r, c_fill.g, c_fill.b, a), true)
+		return
+	var e: float = minf(clampf(sz * 0.16, 1.5, 9.0), minf(r.size.x, r.size.y) * 0.35)
 	var c_hi: Color = (pal["highlight"] as Color)
 	var c_sh: Color = (pal["shadow"] as Color)
-	var a: float = alpha
 	var tl: Vector2 = r.position
 	var tr: Vector2 = r.position + Vector2(r.size.x, 0)
 	var bl: Vector2 = r.position + Vector2(0, r.size.y)

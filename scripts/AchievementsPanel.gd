@@ -42,6 +42,7 @@ func _build_ui() -> void:
 	var dialog := ThemeManager.make_card_panel(true, 24, 24)
 	dialog.custom_minimum_size = Vector2(656, 980)
 	center.add_child(dialog)
+	ThemeManager.bind_backdrop_close(center, dialog, _close)
 
 	var vb := VBoxContainer.new()
 	vb.add_theme_constant_override("separation", 14)
@@ -82,7 +83,7 @@ func _build_ui() -> void:
 	# Kaydırılabilir Başarım Listesi
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	ThemeManager.enable_touch_scroll(scroll)
 	vb.add_child(scroll)
 
 	var list_vb := VBoxContainer.new()

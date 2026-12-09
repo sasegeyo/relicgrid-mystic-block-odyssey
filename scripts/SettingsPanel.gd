@@ -41,6 +41,7 @@ func _build_ui() -> void:
 	var dialog := ThemeManager.make_card_panel(true, 28, 26)
 	dialog.custom_minimum_size = Vector2(640, 0)
 	center.add_child(dialog)
+	ThemeManager.bind_backdrop_close(center, dialog, _close_panel)
 
 	var vb := VBoxContainer.new()
 	vb.add_theme_constant_override("separation", 18)
@@ -278,6 +279,10 @@ func _show_privacy_modal() -> void:
 	vb.add_child(ok_btn)
 	card.add_child(vb)
 	center.add_child(card)
+	ThemeManager.bind_backdrop_close(center, card, func() -> void:
+		AudioManager.play_ui_click()
+		_privacy_overlay.visible = false
+	)
 	add_child(_privacy_overlay)
 
 

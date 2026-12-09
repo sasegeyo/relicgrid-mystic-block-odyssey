@@ -39,6 +39,7 @@ func _build_ui() -> void:
 	var dialog := ThemeManager.make_card_panel(true, 26, 26)
 	dialog.custom_minimum_size = Vector2(654, 0)
 	center.add_child(dialog)
+	ThemeManager.bind_backdrop_close(center, dialog, _close)
 
 	var vb := VBoxContainer.new()
 	vb.add_theme_constant_override("separation", 18)

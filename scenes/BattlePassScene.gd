@@ -291,9 +291,8 @@ func _build_ui() -> void:
 	# 4) Kademeli Tırmanış Yolu
 	_scroll = ScrollContainer.new()
 	_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_ALWAYS
 	_scroll.follow_focus = false
+	ThemeManager.enable_touch_scroll(_scroll)
 	# Görünür alan kaydırma olmadan da değişebilir (bölünmüş ekran, pencere boyutu): kartları yenile.
 	_scroll.resized.connect(func() -> void: _sync_visible_cards.call_deferred(true))
 
@@ -714,15 +713,35 @@ func _draw_card_art_overlay(ov: Control, t: int, is_premium: bool, claimed: bool
 		_draw_round_frame(ov, Rect2(Vector2(2, 2), sz - Vector2(4, 4)), Color(0.99, 0.80, 0.30, 0.60), 2)
 
 	if claimed:
-		# Ödül ikonunun çevresinde yeşil rün halkası + sol üstte tik rozeti
-		var c := Vector2(37.0, sz.y * 0.5)
-		var p: float = 0.5 + 0.5 * sin(_time_acc * 2.8 + float(t))
-		ov.draw_arc(c, 27.0, 0.0, TAU, 36, Color(0.18, 0.92, 0.62, 0.30), 4.0, true)
-		ov.draw_arc(c, 27.0, 0.0, TAU, 36, Color(0.42, 0.98, 0.76, 0.75), 2.0, true)
-		var badge := Vector2(14.0, 16.0)
-		ov.draw_circle(badge, 11.0, Color("#065F46"))
-		ov.draw_arc(badge, 11.0, 0.0, TAU, 24, Color("#34D399"), 2.0, true)
-		ov.draw_polyline(PackedVector2Array([badge + Vector2(-5, 0), badge + Vector2(-1.5, 4), badge + Vector2(5, -4)]), Color("#ECFDF5"), 2.6, true)
+		# Ödül alındı: kartın üzerinde yumuşak sıcak tül + sağ üst köşede altın kenarlı zarif mühür & tik çizimi
+		var corner_tri := PackedVector2Array([
+			Vector2(sz.x - 42.0, 2.0),
+			Vector2(sz.x - 2.0, 2.0),
+			Vector2(sz.x - 2.0, 42.0)
+		])
+		ov.draw_colored_polygon(corner_tri, Color(0.95, 0.78, 0.34, 0.22))
+		var seal := Vector2(sz.x - 18.0, 18.0)
+		# Yumuşak gölge
+		ov.draw_circle(seal + Vector2(0.0, 2.0), 12.5, Color(0.0, 0.0, 0.0, 0.22))
+		# Altın dış halka + sıcak zümrüt/altın iç madalyon
+		ov.draw_circle(seal, 12.0, Color("#D9A441"))
+		ov.draw_circle(seal, 9.8, Color("#2A7D5F"))
+		ov.draw_arc(seal, 11.6, 0.0, TAU, 28, Color("#FEF3C7", 0.85), 1.4, true)
+		# İnce zarif tik
+		ov.draw_polyline(PackedVector2Array([
+			seal + Vector2(-4.6, 0.3),
+			seal + Vector2(-1.2, 3.8),
+			seal + Vector2(5.0, -3.6)
+		]), Color("#FFFBEB"), 2.4, true)
+		# Küçük 4 uçlu parıltı yıldızı (mührün sol-altında)
+		var sp := seal + Vector2(-15.0, 7.0)
+		var star_pts := PackedVector2Array([
+			sp + Vector2(0.0, -4.2), sp + Vector2(1.2, -1.2),
+			sp + Vector2(4.2, 0.0), sp + Vector2(1.2, 1.2),
+			sp + Vector2(0.0, 4.2), sp + Vector2(-1.2, 1.2),
+			sp + Vector2(-4.2, 0.0), sp + Vector2(-1.2, -1.2)
+		])
+		ov.draw_colored_polygon(star_pts, Color("#FDE68A", 0.85))
 
 	if claimable:
 		var p: float = 0.5 + 0.5 * sin(_time_acc * 2.2 + float(t))

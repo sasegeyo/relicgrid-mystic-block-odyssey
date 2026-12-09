@@ -586,14 +586,15 @@ func _build_layout() -> void:
 	add_child(_status_label)
 
 	# ÜST KOMBO / HYPE POPUP ETİKETİ (combo_label — status_label'dan bağımsız!)
-	_combo_label = ThemeManager.make_title("", 56, "gold_light", true)
+	_combo_label = ThemeManager.make_title("", 34, "gold_light", true)
 	_combo_label.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	_combo_label.offset_left = -280
-	_combo_label.offset_right = 280
-	_combo_label.offset_top = 470
-	_combo_label.offset_bottom = 560
+	_combo_label.offset_left = -320
+	_combo_label.offset_right = 320
+	_combo_label.offset_top = 180
+	_combo_label.offset_bottom = 250
+	_combo_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_combo_label.add_theme_color_override("font_outline_color", Color("#06100C"))
-	_combo_label.add_theme_constant_override("outline_size", 8)
+	_combo_label.add_theme_constant_override("outline_size", 6)
 	_combo_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_combo_label.z_index = 32
 	_combo_label.modulate.a = 0.0
@@ -618,11 +619,10 @@ func _build_layout() -> void:
 	var modal_panel := ThemeManager.make_card_panel(true, 26, 24)
 	modal_panel.custom_minimum_size = Vector2(630, 0)
 	var modal_scroll := ScrollContainer.new()
-	modal_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	modal_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
 	modal_scroll.custom_minimum_size = Vector2(578, 0)
 	modal_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	modal_scroll.follow_focus = false
+	ThemeManager.enable_touch_scroll(modal_scroll)
 	_modal_box = VBoxContainer.new()
 	_modal_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_modal_box.add_theme_constant_override("separation", 16)
@@ -642,7 +642,12 @@ func _start_configured_level(clear_save: bool = true) -> void:
 	AnalyticsManager.log_event("game_started", {"mode": int(GameState.active_mode), "stage": GameState.selected_stage, "resumed": not clear_save})
 
 	session_ended = false
+	_game_over_pending = false
 	is_paused = false
+	if grid_board != null and is_instance_valid(grid_board):
+		grid_board.modulate = Color.WHITE
+	if piece_tray != null and is_instance_valid(piece_tray):
+		piece_tray.modulate = Color.WHITE
 	_revive_used = false
 	_quest_game_counted = false
 	_rewarded_score = 0
@@ -917,8 +922,8 @@ func _try_resume_saved_run() -> bool:
 
 # --- AYRI POPUP & BİLDİRİM YÖNETİMİ ---
 
-## Kombo ve durum yazılarını tahtanın ekrandaki dikdörtgenine göre yerleştirir.
-## Durum: tahtanın üst şeridi. Kombo: tahtanın ortası. İkisi hiçbir ekranda çakışmaz.
+## Kombo ve durum yazılarını tahtanın üst şeridine (skor alanının hemen altına) yerleştirir.
+## Tahtanın ortasını kapatmaz ve ekran genişliğinden asla taşmaz.
 func _layout_floating_labels() -> void:
 	if grid_board == null or _status_label == null or _combo_label == null:
 		return
@@ -928,24 +933,36 @@ func _layout_floating_labels() -> void:
 	var inv: Transform2D = get_global_transform().affine_inverse()
 	var tl: Vector2 = inv * br.position
 	var sz: Vector2 = br.size
-	var w: float = minf(sz.x, 640.0)
-	var cx: float = tl.x + sz.x * 0.5
+	var vp_w: float = get_viewport_rect().size.x
+	var max_w: float = maxf(240.0, minf(sz.x - 16.0, vp_w - 32.0))
+	var cx: float = clampf(tl.x + sz.x * 0.5, max_w * 0.5 + 16.0, vp_w - max_w * 0.5 - 16.0)
 	for lbl in [_status_label, _combo_label]:
 		lbl.set_anchors_preset(Control.PRESET_TOP_LEFT)
-	_status_label.position = Vector2(cx - w * 0.5, tl.y + 10.0)
-	_status_label.size = Vector2(w, 34.0)
-	var combo_h: float = 90.0
-	_combo_label.position = Vector2(cx - w * 0.5, tl.y + sz.y * 0.5 - combo_h * 0.5)
-	_combo_label.size = Vector2(w, combo_h)
+	_status_label.position = Vector2(cx - max_w * 0.5, tl.y + 6.0)
+	_status_label.size = Vector2(max_w, 30.0)
+	var combo_h: float = 56.0
+	# Skor / durum şeridinin hemen altı (merkezi kapatmaz, _status_label ile çakışmaz)
+	_combo_label.position = Vector2(cx - max_w * 0.5, tl.y + 40.0)
+	_combo_label.size = Vector2(max_w, combo_h)
 
 
 func show_combo_popup(msg: String, col: Color = Color("#FDE68A")) -> void:
 	if _combo_label == null:
 		return
-	_combo_label.text = ThemeManager.localize(msg)
+	var txt: String = ThemeManager.localize(msg)
+	_combo_label.text = txt
+	# Ekran taşmasını önlemek için metin uzunluğuna göre otomatik yazı boyutu (auto-fit)
+	var fsz: int = 34
+	if txt.length() > 22:
+		fsz = 22
+	elif txt.length() > 15:
+		fsz = 27
+	elif txt.length() > 10:
+		fsz = 30
+	_combo_label.add_theme_font_size_override("font_size", fsz)
 	_combo_label.add_theme_color_override("font_color", col)
 	_combo_label.pivot_offset = _combo_label.size * 0.5
-	_combo_label.modulate.a = 1.0
+	_combo_label.modulate.a = 0.88
 	if _combo_tween != null and _combo_tween.is_valid():
 		_combo_tween.kill()
 	if JuicyEffectsManager.reduced_motion():
@@ -955,14 +972,14 @@ func show_combo_popup(msg: String, col: Color = Color("#FDE68A")) -> void:
 		_combo_tween.tween_interval(0.70)
 		_combo_tween.tween_property(_combo_label, "modulate:a", 0.0, 0.25)
 		return
-	_combo_label.scale = Vector2(0.35, 0.35)
+	_combo_label.scale = Vector2(0.55, 0.55)
 	if msg.find("×") != -1 or msg.find("x") != -1 or msg.find("★") != -1:
 		var c_pos: Vector2 = _combo_label.global_position + _combo_label.size * 0.5
 		JuicyEffectsManager.spawn_starburst(c_pos, col)
 	_combo_tween = create_tween()
-	_combo_tween.tween_property(_combo_label, "scale", Vector2(1.24, 1.24), 0.14).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	_combo_tween.tween_property(_combo_label, "scale", Vector2(1.10, 1.10), 0.13).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	_combo_tween.tween_property(_combo_label, "scale", Vector2.ONE, 0.10).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-	_combo_tween.tween_interval(0.50)
+	_combo_tween.tween_interval(0.48)
 	_combo_tween.tween_property(_combo_label, "modulate:a", 0.0, 0.28)
 
 
@@ -1576,9 +1593,38 @@ func _check_victory_or_moves() -> void:
 			_trigger_stage_clear()
 			return
 		if moves_ran_out():
-			_trigger_game_over()
+			_begin_game_over_sequence()
 			return
 	piece_tray.check_moves_still_possible()
+
+
+var _game_over_pending: bool = false
+
+
+func _begin_game_over_sequence() -> void:
+	if session_ended or _game_over_pending:
+		return
+	if DisplayServer.get_name() == "headless":
+		_trigger_game_over()
+		return
+	_game_over_pending = true
+	piece_tray.set_interaction_locked(true)
+	# Oyuncunun son tahta durumunu görebilmesi için 0.9 sn grileşme + hafif titreşim beklemesi
+	var gray_col := Color(0.58, 0.60, 0.64, 0.92)
+	var tw := create_tween()
+	if grid_board != null and is_instance_valid(grid_board):
+		tw.set_parallel(true)
+		tw.tween_property(grid_board, "modulate", gray_col, 0.45).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		if not JuicyEffectsManager.reduced_motion():
+			JuicyEffectsManager.shake(4.0, 0.22)
+	if piece_tray != null and is_instance_valid(piece_tray):
+		tw.tween_property(piece_tray, "modulate", gray_col, 0.45).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.chain().tween_interval(0.45)
+	tw.chain().tween_callback(func() -> void:
+		_game_over_pending = false
+		if not session_ended:
+			_trigger_game_over()
+	)
 
 
 ## Hamle sınırı (Macera 30+): 0 = sınır yok.
@@ -1603,7 +1649,7 @@ func _on_no_moves_remaining() -> void:
 		_trigger_stage_clear()
 		return
 
-	_trigger_game_over()
+	_begin_game_over_sequence()
 
 
 ## Macera/Günlük: tüm hedefler (puan, satır, mücevher; eski kayıtlarda engel) tamam mı?
@@ -1971,6 +2017,11 @@ func revive_game() -> void:
 	_revive_used = true
 	AnalyticsManager.log_event("revive_used")
 	session_ended = false
+	_game_over_pending = false
+	if grid_board != null and is_instance_valid(grid_board):
+		grid_board.modulate = Color.WHITE
+	if piece_tray != null and is_instance_valid(piece_tray):
+		piece_tray.modulate = Color.WHITE
 	_hide_modal()
 	# Hamle sınırı dolduysa ek hamle verilir (tahta da açılır).
 	if moves_ran_out():

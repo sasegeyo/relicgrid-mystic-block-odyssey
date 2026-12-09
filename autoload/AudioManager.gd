@@ -8,6 +8,9 @@ const TestMode := preload("res://scripts/TestMode.gd")
 var SETTINGS_PATH: String = TestMode.p("user://settings.cfg")
 const MIX_RATE: int = 22050
 const POOL_CHANNELS: int = 8
+const SFX_BUS_NAME: String = "SFX"
+const SFX_COOLDOWN_MS: int = 70
+const MAX_PITCH_SCALE: float = 1.25
 
 enum HapticStrength {
 	LIGHT = 0,
@@ -39,17 +42,64 @@ var haptics_muted: bool = false
 var _players: Array[AudioStreamPlayer] = []
 var _music_player: AudioStreamPlayer = null
 var _next_channel: int = 0
+var _last_play_msec: Dictionary = {}
 
 
 func _ready() -> void:
 	_load_settings()
+	_setup_audio_buses()
 	for i in range(POOL_CHANNELS):
 		var p := AudioStreamPlayer.new()
+		p.bus = SFX_BUS_NAME
 		p.volume_db = -3.0
 		add_child(p)
 		_players.append(p)
 	_load_sfx_assets()
 	_setup_music_player()
+
+
+func _setup_audio_buses() -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	var sfx_idx: int = AudioServer.get_bus_index(SFX_BUS_NAME)
+	if sfx_idx < 0:
+		AudioServer.add_bus()
+		sfx_idx = AudioServer.get_bus_count() - 1
+		AudioServer.set_bus_name(sfx_idx, SFX_BUS_NAME)
+		AudioServer.set_bus_send(sfx_idx, "Master")
+	if AudioServer.get_bus_effect_count(sfx_idx) == 0:
+		# 1) Tiz keskinliği yumuşatmak için 3500 Hz Low-Pass Filter
+		var lpf := AudioEffectLowPassFilter.new()
+		lpf.cutoff_hz = 3500.0
+		lpf.resonance = 0.5
+		AudioServer.add_bus_effect(sfx_idx, lpf)
+		# 2) 2500 Hz bölgesini -5 dB kısan EQ
+		var eq := AudioEffectEQ21.new()
+		eq.set_band_gain_db(13, -3.5) # 2000 Hz
+		eq.set_band_gain_db(14, -5.0) # 2800 Hz (2500 Hz bölgesi)
+		AudioServer.add_bus_effect(sfx_idx, eq)
+		# 3) Ani ses zirvelerini engelleyen -1.5 dB Limiter
+		var lim: AudioEffect = _make_limiter(-1.5)
+		if lim != null:
+			AudioServer.add_bus_effect(sfx_idx, lim)
+	# Master kanalının sonuna da -1.5 dB koruma Limiter'ı ekle
+	var master_idx: int = AudioServer.get_bus_index("Master")
+	if master_idx >= 0 and AudioServer.get_bus_effect_count(master_idx) == 0:
+		var mlim: AudioEffect = _make_limiter(-1.5)
+		if mlim != null:
+			AudioServer.add_bus_effect(master_idx, mlim)
+
+
+func _make_limiter(ceiling_db: float) -> AudioEffect:
+	if ClassDB.class_exists("AudioEffectHardLimiter"):
+		var hl: AudioEffect = ClassDB.instantiate("AudioEffectHardLimiter")
+		hl.set("ceiling_db", ceiling_db)
+		return hl
+	if ClassDB.class_exists("AudioEffectLimiter"):
+		var l: AudioEffect = ClassDB.instantiate("AudioEffectLimiter")
+		l.set("ceiling_db", ceiling_db)
+		return l
+	return null
 
 
 func _load_settings() -> void:
@@ -96,7 +146,7 @@ func _setup_music_player() -> void:
 	if DisplayServer.get_name() == "headless":
 		return
 	_music_player = AudioStreamPlayer.new()
-	_music_player.volume_db = -11.5
+	_music_player.volume_db = -14.5
 	if bgm_music == null and ResourceLoader.exists("res://assets/audio/temple_bgm.wav"):
 		bgm_music = load("res://assets/audio/temple_bgm.wav")
 	if bgm_music is AudioStreamWAV:
@@ -168,14 +218,14 @@ func play_invalid() -> void:
 
 
 const COMBO_SCALE_PITCHES: Array[float] = [
-	1.000, # x1: C5 (Do)
-	1.122, # x2: D5 (Re)
-	1.260, # x3: E5 (Mi)
-	1.498, # x4: G5 (Sol)
-	1.682, # x5: A5 (La)
-	1.888, # x6: B5 (Si)
-	2.000, # x7: C6 (Do2)
-	2.180  # x8+: D6 (Re2)
+	1.000, # x1
+	1.036, # x2
+	1.072, # x3
+	1.108, # x4
+	1.144, # x5
+	1.180, # x6
+	1.215, # x7
+	1.250  # x8+ (tizleşmeyi önlemek için maks 1.25)
 ]
 
 
@@ -278,10 +328,19 @@ func _play_stream(stream: AudioStream, pitch_scale: float, vol_offset_db: float)
 		return
 	if _players.is_empty():
 		return
+	# Aynı ses için 70 ms bekleme süresi (cooldown) ve üst üste binme (polyphony/clipping) engeli
+	var sid: int = stream.get_instance_id()
+	var now_ms: int = Time.get_ticks_msec()
+	if now_ms - int(_last_play_msec.get(sid, -999)) < SFX_COOLDOWN_MS:
+		return
+	_last_play_msec[sid] = now_ms
+	for existing in _players:
+		if existing.playing and existing.stream == stream:
+			existing.stop()
 	var p: AudioStreamPlayer = _players[_next_channel]
 	_next_channel = (_next_channel + 1) % _players.size()
 	p.stream = stream
-	p.pitch_scale = clampf(pitch_scale, 0.5, 2.2)
+	p.pitch_scale = clampf(pitch_scale, 0.5, MAX_PITCH_SCALE)
 	p.volume_db = -5.5 + vol_offset_db
 	p.play()
 

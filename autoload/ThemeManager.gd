@@ -1438,3 +1438,49 @@ func apply_safe_area_margins(
 			if is_instance_valid(vp) and vp.size_changed.is_connected(cb):
 				vp.size_changed.disconnect(cb)
 		)
+
+
+const TouchScrollHelperScript := preload("res://scripts/TouchScrollHelper.gd")
+
+
+## ScrollContainer'a parmakla basılı tutup aşağı/yukarı sürükleme (ve kaydırma çubuğunu gizleme) ekler.
+func enable_touch_scroll(scroll: ScrollContainer) -> void:
+	if scroll == null or not is_instance_valid(scroll):
+		return
+	if scroll.has_meta("touch_scroll_enabled"):
+		return
+	scroll.set_meta("touch_scroll_enabled", true)
+	var helper: Node = TouchScrollHelperScript.new()
+	scroll.add_child(helper)
+	helper.call("attach", scroll)
+
+
+## Panel/modal arkasındaki boş karartılmış alana dokununca pencereyi kapatır;
+## kartın (dialog) içine dokunulduğunda kapanmaz.
+func bind_backdrop_close(backdrop: Control, dialog: Control, on_close: Callable) -> void:
+	if backdrop == null or not is_instance_valid(backdrop):
+		return
+	backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
+	if dialog != null and is_instance_valid(dialog):
+		dialog.mouse_filter = Control.MOUSE_FILTER_STOP
+	backdrop.gui_input.connect(func(ev: InputEvent) -> void:
+		var tapped: bool = false
+		var tap_pos := Vector2.ZERO
+		if ev is InputEventMouseButton:
+			var mb: InputEventMouseButton = ev
+			if mb.button_index == MOUSE_BUTTON_LEFT and mb.pressed:
+				tapped = true
+				tap_pos = backdrop.get_global_transform() * mb.position
+		elif ev is InputEventScreenTouch:
+			var st: InputEventScreenTouch = ev
+			if st.pressed:
+				tapped = true
+				tap_pos = backdrop.get_global_transform() * st.position
+		if not tapped:
+			return
+		if dialog != null and is_instance_valid(dialog) and dialog.get_global_rect().has_point(tap_pos):
+			return
+		backdrop.accept_event()
+		if on_close.is_valid():
+			on_close.call()
+	)

@@ -102,13 +102,13 @@ func _process(delta: float) -> void:
 			var cell: Dictionary = row_arr[c]
 			var anim_t: float = float(cell.get("pop_t", 1.0))
 			if anim_t < 1.0:
-				cell["pop_t"] = minf(1.0, anim_t + delta / 0.12)
+				cell["pop_t"] = minf(1.0, anim_t + delta / 0.055)
 				needs_redraw = true
 				if float(cell["pop_t"]) >= 1.0:
 					_static_dirty = true  # animasyon bitti: taş sabit katmana geçer
 			var flash_t: float = float(cell.get("flash_t", 0.0))
 			if flash_t > 0.0:
-				cell["flash_t"] = maxf(0.0, flash_t - delta * 7.5)
+				cell["flash_t"] = maxf(0.0, flash_t - delta * 12.0)
 				needs_redraw = true
 				if float(cell["flash_t"]) <= 0.0:
 					_static_dirty = true
@@ -773,24 +773,30 @@ func update_hover_preview(piece_data: Dictionary, global_visual_center: Vector2)
 	var best_anchor := base_anchor
 	var valid: bool = false
 	var best_score: float = 999.0
-	var max_snap: float = 1.15 if tutorial_cells.is_empty() else 1.8
+	var max_snap: float = 0.78 if tutorial_cells.is_empty() else 1.8
 
-	# Hiper-Mıknatıs Hizalama (1.15 hücre yarıçapı + en çok satır patlatan yuvaya güçlü öncelik)
-	for dy in [-1, 0, 1]:
-		for dx in [-1, 0, 1]:
-			var cand := Vector2i(base_anchor.x + dx, base_anchor.y + dy)
-			if not can_place_piece(piece_data, cand) or not _fits_tutorial(piece_data, cand):
-				continue
-			var dist: float = Vector2(exact_x - float(cand.x), exact_y - float(cand.y)).length()
-			if dist > max_snap:
-				continue
-			var sim_c: Dictionary = _simulate_completed_lines(piece_data, cand)
-			var clr_cnt: int = (sim_c["rows"] as Array).size() + (sim_c["cols"] as Array).size()
-			var score: float = dist - float(clr_cnt) * 0.45
-			if score < best_score:
-				best_score = score
-				best_anchor = cand
-				valid = true
+	# Oyuncunun tam nişan aldığı hücre geçerliyse (merkeze <= 0.48 hücre) asla yan hücreye kaydırma!
+	var base_dist: float = Vector2(exact_x - float(base_anchor.x), exact_y - float(base_anchor.y)).length()
+	if base_dist <= 0.48 and can_place_piece(piece_data, base_anchor) and _fits_tutorial(piece_data, base_anchor):
+		best_anchor = base_anchor
+		valid = true
+	else:
+		# Yalnızca tam hücre doluysa/kenardaysa yumuşak mıknatısla en yakın boş yuvaya oturt
+		for dy in [-1, 0, 1]:
+			for dx in [-1, 0, 1]:
+				var cand := Vector2i(base_anchor.x + dx, base_anchor.y + dy)
+				if not can_place_piece(piece_data, cand) or not _fits_tutorial(piece_data, cand):
+					continue
+				var dist: float = Vector2(exact_x - float(cand.x), exact_y - float(cand.y)).length()
+				if dist > max_snap:
+					continue
+				var sim_c: Dictionary = _simulate_completed_lines(piece_data, cand)
+				var clr_cnt: int = (sim_c["rows"] as Array).size() + (sim_c["cols"] as Array).size()
+				var score: float = dist - float(clr_cnt) * 0.15
+				if score < best_score:
+					best_score = score
+					best_anchor = cand
+					valid = true
 
 	ghost_active = valid
 	ghost_valid = valid
@@ -1528,9 +1534,12 @@ func _draw() -> void:
 				draw_circle(lc, lr * 1.15, Color(0.22, 0.74, 0.97, 0.28 + 0.18 * gold_wave))
 				draw_colored_polygon(bolt, Color("#FEF08A"))
 
-	# Hayalet Önizleme
+	# Hayalet Önizleme (%35 opaklıkta taşın kendi rengi + belirgin çerçeve + temizlenecek satır/sütun parıltısı)
 	if ghost_active and ghost_valid and not ghost_piece.is_empty():
 		var g_pal: String = str(ghost_piece.get("palette_id", "jade"))
+		var g_pal_data: Dictionary = PieceLibrary.get_palette(g_pal)
+		var g_col: Color = g_pal_data["fill"]
+		var g_hi: Color = g_pal_data["highlight"]
 		var g_rune: int = int(ghost_piece.get("rune_id", 0))
 		var g_spec: bool = bool(ghost_piece.get("special_rune", false))
 		var will_clear: bool = (not ghost_clear_rows.is_empty() or not ghost_clear_cols.is_empty())
@@ -1541,7 +1550,12 @@ func _draw() -> void:
 			var gc: int = ghost_anchor.x + vp.x
 			if _in_bounds(gr, gc):
 				var grect: Rect2 = get_cell_rect(gr, gc)
-				PieceLibrary.draw_relic_tile(self, grect, g_pal, g_rune, 0.48, 0.85 if will_clear else 0.15, g_spec and g_idx == 0)
+				# %35 opaklıkta taşın kendi rengiyle net dolgu
+				draw_rect(grect.grow(-1.0), Color(g_col.r, g_col.g, g_col.b, 0.35), true)
+				PieceLibrary.draw_relic_tile(self, grect, g_pal, g_rune, 0.35, 0.85 if will_clear else 0.25, g_spec and g_idx == 0)
+				# Belirgin hedef çerçevesi (temizleme yapacaksa sıcak altın parıltı)
+				var frame_col: Color = Color(1.0, 0.90, 0.42, 0.92) if will_clear else Color(g_hi.r, g_hi.g, g_hi.b, 0.85)
+				draw_rect(grect.grow(-1.0), frame_col, false, 2.5)
 				if g_idx == int(ghost_piece.get("gem", -1)):
 					PieceLibrary.draw_gem(self, grect.get_center(), grect.size.x * 0.30, 0.6)
 			g_idx += 1

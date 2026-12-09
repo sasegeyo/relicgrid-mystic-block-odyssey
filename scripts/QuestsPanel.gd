@@ -26,6 +26,11 @@ func _ready() -> void:
 	var dialog := ThemeManager.make_card_panel(true, 28, 28)
 	dialog.custom_minimum_size = Vector2(664, 0)
 	center.add_child(dialog)
+	ThemeManager.bind_backdrop_close(center, dialog, func() -> void:
+		AudioManager.play_ui_click()
+		closed.emit()
+		queue_free()
+	)
 
 	var vb := VBoxContainer.new()
 	vb.add_theme_constant_override("separation", 20)

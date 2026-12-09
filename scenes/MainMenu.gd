@@ -607,6 +607,10 @@ func _build_endless_selector_modal() -> void:
 	vb.add_child(cards_hb)
 	dialog.add_child(vb)
 	center.add_child(dialog)
+	ThemeManager.bind_backdrop_close(center, dialog, func() -> void:
+		AudioManager.play_sfx("ui_click")
+		_endless_modal.visible = false
+	)
 	add_child(_endless_modal)
 
 
@@ -653,6 +657,10 @@ func _build_exit_confirm_modal() -> void:
 
 	dialog.add_child(vb)
 	center.add_child(dialog)
+	ThemeManager.bind_backdrop_close(center, dialog, func() -> void:
+		AudioManager.play_ui_click()
+		_exit_modal.visible = false
+	)
 	add_child(_exit_modal)
 
 

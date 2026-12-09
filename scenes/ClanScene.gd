@@ -168,7 +168,7 @@ func _build_member_view() -> void:
 
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	ThemeManager.enable_touch_scroll(scroll)
 	var list_vb := VBoxContainer.new()
 	list_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	list_vb.add_theme_constant_override("separation", 8)
@@ -203,7 +203,7 @@ func _build_browse_or_create_view() -> void:
 	if _active_tab == 0:
 		var scroll := ScrollContainer.new()
 		scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		ThemeManager.enable_touch_scroll(scroll)
 		var list_vb := VBoxContainer.new()
 		list_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		list_vb.add_theme_constant_override("separation", 10)
