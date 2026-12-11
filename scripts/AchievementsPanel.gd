@@ -43,6 +43,7 @@ func _build_ui() -> void:
 	dialog.custom_minimum_size = Vector2(656, 980)
 	center.add_child(dialog)
 	ThemeManager.bind_backdrop_close(center, dialog, _close)
+	ThemeManager.animate_modal_open(dialog, bg)
 
 	var vb := VBoxContainer.new()
 	vb.add_theme_constant_override("separation", 14)
@@ -166,8 +167,11 @@ func _make_ach_row(ach: Dictionary) -> PanelContainer:
 		var claim_btn := ThemeManager.make_button("+%d" % int(ach["coins"]), 18, "amber_solid", 12, "coin")
 		claim_btn.custom_minimum_size = Vector2(126, 52)
 		claim_btn.pressed.connect(func() -> void:
+			if ThemeManager.was_recent_scroll_drag():
+				return
 			if GameState.claim_achievement(aid) > 0:
 				AudioManager.play_purchase()
+				ThemeManager.spawn_flying_coins(claim_btn.global_position + claim_btn.size * 0.5, Vector2(96.0, 56.0), 5)
 				_rebuild()
 		)
 		hb.add_child(claim_btn)

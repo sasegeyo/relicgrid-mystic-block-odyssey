@@ -1550,11 +1550,9 @@ func _draw() -> void:
 			var gc: int = ghost_anchor.x + vp.x
 			if _in_bounds(gr, gc):
 				var grect: Rect2 = get_cell_rect(gr, gc)
-				# %35 opaklıkta taşın kendi rengiyle net dolgu
-				draw_rect(grect.grow(-1.0), Color(g_col.r, g_col.g, g_col.b, 0.35), true)
-				PieceLibrary.draw_relic_tile(self, grect, g_pal, g_rune, 0.35, 0.85 if will_clear else 0.25, g_spec and g_idx == 0)
-				# Belirgin hedef çerçevesi (temizleme yapacaksa sıcak altın parıltı)
-				var frame_col: Color = Color(1.0, 0.90, 0.42, 0.92) if will_clear else Color(g_hi.r, g_hi.g, g_hi.b, 0.85)
+				# Tek katman tam %35 opaklıkta hayalet taş + belirgin hedef çerçevesi
+				PieceLibrary.draw_relic_tile(self, grect, g_pal, g_rune, 0.35, 0.85 if will_clear else 0.20, g_spec and g_idx == 0)
+				var frame_col: Color = Color(1.0, 0.90, 0.42, 0.92) if will_clear else Color(g_hi.r, g_hi.g, g_hi.b, 0.82)
 				draw_rect(grect.grow(-1.0), frame_col, false, 2.5)
 				if g_idx == int(ghost_piece.get("gem", -1)):
 					PieceLibrary.draw_gem(self, grect.get_center(), grect.size.x * 0.30, 0.6)

@@ -60,7 +60,7 @@ func _build_ui() -> void:
 	var top_bar := HBoxContainer.new()
 	top_bar.add_theme_constant_override("separation", 10)
 	var back_btn := ThemeManager.make_back_button(func() -> void:
-		get_tree().change_scene_to_file("res://scenes/MainMenu.tscn")
+		ThemeManager.change_scene_smooth("res://scenes/MainMenu.tscn")
 	)
 	top_bar.add_child(back_btn)
 	var title_lbl := ThemeManager.make_title("LİG", 36, "gold_light", true)
@@ -159,7 +159,7 @@ func _build_ui() -> void:
 	clan_btn.custom_minimum_size = Vector2(170, 70)
 	clan_btn.pressed.connect(func() -> void:
 		AudioManager.play_sfx("ui_click")
-		get_tree().change_scene_to_file("res://scenes/ClanScene.tscn")
+		ThemeManager.change_scene_smooth("res://scenes/ClanScene.tscn")
 	)
 	bot_row.add_child(clan_btn)
 	var play_btn := ThemeManager.make_button("OYNA", 28, "danger", 22, "play")
@@ -169,7 +169,7 @@ func _build_ui() -> void:
 		AudioManager.play_sfx("ui_click")
 		GameState.active_mode = GameState.PlayMode.CAMPAIGN
 		GameState.selected_stage = GameState.unlocked_stage
-		get_tree().change_scene_to_file("res://scenes/GameScene.tscn")
+		ThemeManager.change_scene_smooth("res://scenes/GameScene.tscn")
 	)
 	bot_row.add_child(play_btn)
 	main_vbox.add_child(bot_row)

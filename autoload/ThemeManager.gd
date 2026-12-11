@@ -1036,20 +1036,37 @@ func toggle_reduced_motion() -> bool:
 const FONT_ROUND_PATH: String = "res://assets/fonts/Nunito-Variable.ttf"
 
 
+func _make_cjk_fallback_font() -> SystemFont:
+	var sf := SystemFont.new()
+	sf.font_names = PackedStringArray([
+		"Noto Sans CJK JP", "Noto Sans CJK KR", "Noto Sans CJK SC",
+		"Noto Sans", "Roboto", "Malgun Gothic", "Yu Gothic UI",
+		"Microsoft YaHei", "Segoe UI", "sans-serif"
+	])
+	sf.multichannel_signed_distance_field = false
+	return sf
+
+
 func _setup_fonts() -> void:
+	var cjk_fb: SystemFont = _make_cjk_fallback_font()
 	font_body = _load_font(FONT_BODY_PATH, 500)
 	font_display = _load_font(FONT_DISPLAY_PATH, 900)
-	if font_display != null and font_body != null:
-		font_display.fallbacks = [font_body]
-	# Hamur temasında yuvarlak uçlu ve tam Türkçe destekli Nunito; eksik harfler için Rubik yedek
+	if font_body != null:
+		font_body.fallbacks = [cjk_fb]
+	if font_display != null:
+		font_display.fallbacks = [font_body, cjk_fb] if font_body != null else [cjk_fb]
+	# Hamur temasında yuvarlak uçlu ve tam Türkçe destekli Nunito; eksik harfler için Rubik ve CJK Sistem fontu yedek
 	if bool(get_theme_data().get("clay", false)) and ResourceLoader.exists(FONT_ROUND_PATH):
 		var rubik: Font = font_body
 		var r_body: Font = _load_font(FONT_ROUND_PATH, 600)
 		var r_disp: Font = _load_font(FONT_ROUND_PATH, 800)
 		if r_body != null and r_disp != null:
 			if rubik != null:
-				r_body.fallbacks = [rubik]
-				r_disp.fallbacks = [rubik]
+				r_body.fallbacks = [rubik, cjk_fb]
+				r_disp.fallbacks = [rubik, cjk_fb]
+			else:
+				r_body.fallbacks = [cjk_fb]
+				r_disp.fallbacks = [cjk_fb]
 			font_body = r_body
 			font_display = r_disp
 	if font_body != null:
@@ -1181,6 +1198,7 @@ func apply_theme(theme_id: String) -> void:
 	GameState.active_theme = "pastel_light" if FREE_THEME_IDS.has(theme_id) else theme_id
 	GameState.save_game()
 	RenderingServer.set_default_clear_color(get_color("bg_deep"))
+	_setup_fonts()
 	theme_changed.emit(theme_id)
 
 
@@ -1375,21 +1393,23 @@ func make_back_button(on_press: Callable = Callable()) -> Button:
 
 func attach_press_tween(btn: Button) -> void:
 	btn.resized.connect(func() -> void:
-		btn.pivot_offset = btn.size * 0.5
+		btn.pivot_offset = Vector2(btn.size.x * 0.5, btn.size.y * 0.82)
 	)
 	btn.button_down.connect(func() -> void:
-		if btn.disabled or not btn.is_inside_tree():
+		if btn.disabled or not btn.is_inside_tree() or reduced_motion:
 			return
-		btn.pivot_offset = btn.size * 0.5
+		# Fiziksel 3B tuş hissi: alt gölge dudağına doğru hafifçe çöker
+		btn.pivot_offset = Vector2(btn.size.x * 0.5, btn.size.y * 0.82)
 		var tw := btn.create_tween()
-		tw.tween_property(btn, "scale", Vector2(0.95, 0.95), 0.06).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		tw.tween_property(btn, "scale", Vector2(0.96, 0.92), 0.055).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	)
 	btn.button_up.connect(func() -> void:
-		if not btn.is_inside_tree():
+		if not btn.is_inside_tree() or reduced_motion:
+			btn.scale = Vector2.ONE
 			return
-		btn.pivot_offset = btn.size * 0.5
+		btn.pivot_offset = Vector2(btn.size.x * 0.5, btn.size.y * 0.82)
 		var tw := btn.create_tween()
-		tw.tween_property(btn, "scale", Vector2.ONE, 0.12).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		tw.tween_property(btn, "scale", Vector2.ONE, 0.13).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	)
 
 
@@ -1442,6 +1462,15 @@ func apply_safe_area_margins(
 
 const TouchScrollHelperScript := preload("res://scripts/TouchScrollHelper.gd")
 
+var _transition_layer: CanvasLayer = null
+var _transition_rect: ColorRect = null
+var _transitioning: bool = false
+var _fx_ui_layer: CanvasLayer = null
+
+
+static func was_recent_scroll_drag(window_ms: int = 120) -> bool:
+	return TouchScrollHelperScript.was_recent_drag(window_ms)
+
 
 ## ScrollContainer'a parmakla basılı tutup aşağı/yukarı sürükleme (ve kaydırma çubuğunu gizleme) ekler.
 func enable_touch_scroll(scroll: ScrollContainer) -> void:
@@ -1456,7 +1485,7 @@ func enable_touch_scroll(scroll: ScrollContainer) -> void:
 
 
 ## Panel/modal arkasındaki boş karartılmış alana dokununca pencereyi kapatır;
-## kartın (dialog) içine dokunulduğunda kapanmaz.
+## kartın (dialog) içine dokunulduğunda kapanmaz ve touch/mouse çift tetiklemeyi engeller.
 func bind_backdrop_close(backdrop: Control, dialog: Control, on_close: Callable) -> void:
 	if backdrop == null or not is_instance_valid(backdrop):
 		return
@@ -1466,21 +1495,139 @@ func bind_backdrop_close(backdrop: Control, dialog: Control, on_close: Callable)
 	backdrop.gui_input.connect(func(ev: InputEvent) -> void:
 		var tapped: bool = false
 		var tap_pos := Vector2.ZERO
-		if ev is InputEventMouseButton:
-			var mb: InputEventMouseButton = ev
-			if mb.button_index == MOUSE_BUTTON_LEFT and mb.pressed:
-				tapped = true
-				tap_pos = backdrop.get_global_transform() * mb.position
-		elif ev is InputEventScreenTouch:
+		if ev is InputEventScreenTouch:
 			var st: InputEventScreenTouch = ev
 			if st.pressed:
 				tapped = true
 				tap_pos = backdrop.get_global_transform() * st.position
+		elif ev is InputEventMouseButton:
+			var mb: InputEventMouseButton = ev
+			if mb.button_index == MOUSE_BUTTON_LEFT and mb.pressed and not mb.is_echo():
+				tapped = true
+				tap_pos = backdrop.get_global_transform() * mb.position
 		if not tapped:
+			return
+		var now_ms: int = Time.get_ticks_msec()
+		if now_ms - int(backdrop.get_meta("_last_bd_close_ms", -1000)) < 260:
 			return
 		if dialog != null and is_instance_valid(dialog) and dialog.get_global_rect().has_point(tap_pos):
 			return
+		backdrop.set_meta("_last_bd_close_ms", now_ms)
 		backdrop.accept_event()
 		if on_close.is_valid():
 			on_close.call()
 	)
+
+
+## Tüm panellerde ortak, yumuşak açılış animasyonu (reduced_motion ve headless uyumlu).
+func animate_modal_open(dialog: Control, backdrop: Control = null) -> void:
+	if dialog == null or not is_instance_valid(dialog):
+		return
+	if DisplayServer.get_name() == "headless" or reduced_motion:
+		dialog.scale = Vector2.ONE
+		dialog.modulate.a = 1.0
+		if backdrop != null and is_instance_valid(backdrop):
+			backdrop.modulate.a = 1.0
+		return
+	dialog.pivot_offset = dialog.size * 0.5
+	dialog.resized.connect(func() -> void:
+		if is_instance_valid(dialog):
+			dialog.pivot_offset = dialog.size * 0.5
+	, CONNECT_ONE_SHOT)
+	dialog.scale = Vector2(0.93, 0.93)
+	dialog.modulate.a = 0.0
+	var tw := dialog.create_tween()
+	tw.set_parallel(true)
+	tw.tween_property(dialog, "scale", Vector2.ONE, 0.16).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_property(dialog, "modulate:a", 1.0, 0.14).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	if backdrop != null and is_instance_valid(backdrop):
+		backdrop.modulate.a = 0.0
+		tw.tween_property(backdrop, "modulate:a", 1.0, 0.14).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+
+
+## Sahne geçişlerinde sert ekran kesmesi yerine 0.25s yumuşak kararma/açılma geçişi.
+func change_scene_smooth(scene_path: String) -> void:
+	if DisplayServer.get_name() == "headless" or reduced_motion:
+		get_tree().change_scene_to_file(scene_path)
+		return
+	if _transitioning:
+		return
+	_transitioning = true
+	if _transition_layer == null or not is_instance_valid(_transition_layer):
+		_transition_layer = CanvasLayer.new()
+		_transition_layer.layer = 120
+		_transition_rect = ColorRect.new()
+		_transition_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+		_transition_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_transition_rect.modulate.a = 0.0
+		_transition_layer.add_child(_transition_rect)
+		add_child(_transition_layer)
+	_transition_rect.color = get_color("bg_deep")
+	_transition_rect.visible = true
+	var tw := create_tween()
+	tw.tween_property(_transition_rect, "modulate:a", 1.0, 0.10).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tw.tween_callback(func() -> void:
+		get_tree().change_scene_to_file(scene_path)
+	)
+	tw.tween_interval(0.03)
+	tw.tween_property(_transition_rect, "modulate:a", 0.0, 0.14).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.tween_callback(func() -> void:
+		if is_instance_valid(_transition_rect):
+			_transition_rect.visible = false
+		_transitioning = false
+	)
+
+
+## Sayı etiketini akıcı biçimde count-up animasyonuyla günceller.
+func animate_number(lbl: Label, from_val: int, to_val: int, dur: float = 0.35) -> void:
+	if lbl == null or not is_instance_valid(lbl):
+		return
+	if from_val == to_val or DisplayServer.get_name() == "headless" or reduced_motion or not lbl.is_inside_tree():
+		lbl.text = str(to_val)
+		return
+	var tw := lbl.create_tween()
+	tw.tween_method(func(v: float) -> void:
+		if is_instance_valid(lbl):
+			lbl.text = str(int(round(v)))
+	, float(from_val), float(to_val), dur).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+
+
+## Ödül alındığında hedef altın göstergesine doğru uçan küçük altın ikonları üretir.
+func spawn_flying_coins(from_global: Vector2, to_global: Vector2, count: int = 5) -> void:
+	if DisplayServer.get_name() == "headless" or reduced_motion:
+		return
+	var tex: Texture2D = get_icon("coin")
+	if tex == null:
+		return
+	if _fx_ui_layer == null or not is_instance_valid(_fx_ui_layer):
+		_fx_ui_layer = CanvasLayer.new()
+		_fx_ui_layer.layer = 110
+		add_child(_fx_ui_layer)
+	var n: int = clampi(count, 2, 7)
+	for i in range(n):
+		var icon := TextureRect.new()
+		icon.texture = tex
+		icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		icon.size = Vector2(26, 26)
+		icon.pivot_offset = Vector2(13, 13)
+		icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var jitter := Vector2(randf_range(-28.0, 28.0), randf_range(-20.0, 20.0))
+		var p0: Vector2 = from_global - Vector2(13, 13) + jitter
+		var p1: Vector2 = to_global - Vector2(13, 13)
+		var ctrl: Vector2 = p0.lerp(p1, 0.45) + Vector2(randf_range(-55.0, 55.0), -65.0)
+		icon.position = p0
+		icon.scale = Vector2(0.4, 0.4)
+		_fx_ui_layer.add_child(icon)
+		var delay: float = float(i) * 0.045
+		var tw := icon.create_tween()
+		tw.tween_interval(delay)
+		tw.tween_property(icon, "scale", Vector2(1.05, 1.05), 0.12).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		tw.tween_method(func(t: float) -> void:
+			if not is_instance_valid(icon):
+				return
+			var u: float = 1.0 - t
+			icon.position = u * u * p0 + 2.0 * u * t * ctrl + t * t * p1
+			icon.scale = Vector2.ONE * lerpf(1.0, 0.72, t)
+		, 0.0, 1.0, 0.36).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
+		tw.tween_callback(icon.queue_free)

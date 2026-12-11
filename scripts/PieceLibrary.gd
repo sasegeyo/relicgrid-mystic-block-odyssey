@@ -351,12 +351,17 @@ static func draw_relic_tile(
 		draw_rune_glyph(canvas, rect.get_center() - Vector2(0.0, bevel * 0.2), rect.size.x * 0.20, rune_id, c_rune * Color(1, 1, 1, 0.28))
 
 
+static var _cached_fill_sb: StyleBoxFlat = null
+static var _cached_border_sb: StyleBoxFlat = null
+
+
 static func _round_rect(canvas: CanvasItem, r: Rect2, col: Color, radius: float) -> void:
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = col
-	sb.set_corner_radius_all(int(radius))
-	sb.anti_aliasing = true
-	sb.draw(canvas.get_canvas_item(), r)
+	if _cached_fill_sb == null:
+		_cached_fill_sb = StyleBoxFlat.new()
+		_cached_fill_sb.anti_aliasing = true
+	_cached_fill_sb.bg_color = col
+	_cached_fill_sb.set_corner_radius_all(int(radius))
+	_cached_fill_sb.draw(canvas.get_canvas_item(), r)
 
 
 ## Taş görünümü (Grup 12b). 0 = Klasik (eski hamur + rün), 1 = Tombul (daha hacimli, parlak, rünsüz),
@@ -405,13 +410,14 @@ static func _draw_clay_tile(canvas: CanvasItem, rect: Rect2, pal: Dictionary, pa
 
 static func _draw_tile_glow(canvas: CanvasItem, body: Rect2, rad: float, alpha: float, gold_pulse: float, is_special_rune: bool) -> void:
 	if gold_pulse > 0.3 or is_special_rune:
-		var sb := StyleBoxFlat.new()
-		sb.draw_center = false
-		sb.border_color = Color(1.0, 0.86, 0.35, alpha * (0.9 if is_special_rune else gold_pulse))
-		sb.set_border_width_all(2)
-		sb.set_corner_radius_all(int(rad))
-		sb.anti_aliasing = true
-		sb.draw(canvas.get_canvas_item(), body.grow(-1.0))
+		if _cached_border_sb == null:
+			_cached_border_sb = StyleBoxFlat.new()
+			_cached_border_sb.draw_center = false
+			_cached_border_sb.set_border_width_all(2)
+			_cached_border_sb.anti_aliasing = true
+		_cached_border_sb.border_color = Color(1.0, 0.86, 0.35, alpha * (0.9 if is_special_rune else gold_pulse))
+		_cached_border_sb.set_corner_radius_all(int(rad))
+		_cached_border_sb.draw(canvas.get_canvas_item(), body.grow(-1.0))
 
 
 ## Özel rün taşında (temizlenince +250) rün kalır; normal taşlar sade.
@@ -560,6 +566,10 @@ static func draw_colorblind_symbol(canvas: CanvasItem, center: Vector2, radius: 
 				canvas.draw_line(center - dvec * arm2, center + dvec * arm2, edge_col, w2 + 2.0, true)
 			for dvec in [Vector2(1, 1), Vector2(1, -1)]:
 				canvas.draw_line(center - dvec * arm2, center + dvec * arm2, fill_col, w2, true)
+		"relic_stone":
+			# İçi boş halka: kalıntı taşı (safir "+" ile çakışmaz)
+			canvas.draw_arc(center, r * 0.72, 0.0, TAU, 24, edge_col, edge_w + 2.4, true)
+			canvas.draw_arc(center, r * 0.72, 0.0, TAU, 24, fill_col, edge_w + 0.6, true)
 		_:
 			var arm: float = r * 0.82
 			var w: float = maxf(2.4, r * 0.44)

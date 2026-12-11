@@ -42,6 +42,7 @@ func _build_ui() -> void:
 	dialog.custom_minimum_size = Vector2(640, 0)
 	center.add_child(dialog)
 	ThemeManager.bind_backdrop_close(center, dialog, _close_panel)
+	ThemeManager.animate_modal_open(dialog, bg)
 
 	var vb := VBoxContainer.new()
 	vb.add_theme_constant_override("separation", 18)
@@ -164,8 +165,12 @@ func _build_ui() -> void:
 	dm_btn.pressed.connect(func() -> void:
 		AudioManager.play_ui_click()
 		ThemeManager.toggle_dark_mode()
-		# Bütün ekran yeni renklerle yeniden kurulsun
-		get_tree().reload_current_scene()
+		# Ayarlar panelini kapatmadan yerinde yeni tema renkleriyle yenile
+		for ch in get_children():
+			remove_child(ch)
+			ch.queue_free()
+		_privacy_overlay = null
+		_build_ui()
 	)
 	prefs_vb.add_child(dm_btn)
 
@@ -317,6 +322,12 @@ func _update_toggle_row(btn: Button, label_txt: String, is_on: bool) -> void:
 
 
 func _animate_sequence(items: Array) -> void:
+	if ThemeManager.reduced_motion:
+		for item in items:
+			var ctrl := item as Control
+			if ctrl != null and is_instance_valid(ctrl):
+				ctrl.modulate.a = 1.0
+		return
 	for i in range(items.size()):
 		var ctrl := items[i] as Control
 		if ctrl == null or not is_instance_valid(ctrl):

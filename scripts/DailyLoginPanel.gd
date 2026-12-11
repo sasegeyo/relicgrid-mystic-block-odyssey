@@ -40,6 +40,7 @@ func _build_ui() -> void:
 	dialog.custom_minimum_size = Vector2(654, 0)
 	center.add_child(dialog)
 	ThemeManager.bind_backdrop_close(center, dialog, _close)
+	ThemeManager.animate_modal_open(dialog, bg)
 
 	var vb := VBoxContainer.new()
 	vb.add_theme_constant_override("separation", 18)
@@ -87,6 +88,7 @@ func _build_ui() -> void:
 			var res: Dictionary = GameState.claim_daily_login()
 			if not res.is_empty():
 				AudioManager.play_purchase()
+				ThemeManager.spawn_flying_coins(_claim_btn.global_position + _claim_btn.size * 0.5, Vector2(96.0, 56.0), 6)
 				_claimed_today = true
 				for ch in get_children():
 					remove_child(ch)

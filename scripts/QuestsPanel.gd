@@ -31,6 +31,7 @@ func _ready() -> void:
 		closed.emit()
 		queue_free()
 	)
+	ThemeManager.animate_modal_open(dialog, bg)
 
 	var vb := VBoxContainer.new()
 	vb.add_theme_constant_override("separation", 20)

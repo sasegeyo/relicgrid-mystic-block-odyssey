@@ -39,7 +39,7 @@ func _rebuild() -> void:
 	var top_bar := HBoxContainer.new()
 	top_bar.add_theme_constant_override("separation", 10)
 	var back_btn := ThemeManager.make_back_button(func() -> void:
-		get_tree().change_scene_to_file("res://scenes/MainMenu.tscn")
+		ThemeManager.change_scene_smooth("res://scenes/MainMenu.tscn")
 	)
 	top_bar.add_child(back_btn)
 

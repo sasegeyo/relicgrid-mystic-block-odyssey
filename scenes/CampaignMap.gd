@@ -94,7 +94,7 @@ func _build_ui() -> void:
 	var top_bar := HBoxContainer.new()
 	top_bar.add_theme_constant_override("separation", 10)
 	var back_btn := ThemeManager.make_back_button(func() -> void:
-		get_tree().change_scene_to_file("res://scenes/MainMenu.tscn")
+		ThemeManager.change_scene_smooth("res://scenes/MainMenu.tscn")
 	)
 	top_bar.add_child(back_btn)
 	var title_lbl := ThemeManager.make_title("MACERA", 30, "gold_light", true)
@@ -479,4 +479,4 @@ func _launch_stage(stage_num: int) -> void:
 	GameState.active_mode = GameState.PlayMode.CAMPAIGN
 	GameState.selected_stage = clampi(stage_num, 1, GameState.MAX_CAMPAIGN_STAGE)
 	GameState.campaign_page = int((GameState.selected_stage - 1) / STAGES_PER_BIOME)
-	get_tree().change_scene_to_file("res://scenes/GameScene.tscn")
+	ThemeManager.change_scene_smooth("res://scenes/GameScene.tscn")

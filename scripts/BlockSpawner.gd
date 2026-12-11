@@ -154,8 +154,9 @@ func generate_trio(board: Array[Array], allow_rescue_boost: bool = true) -> Arra
 				multi_candidates.append(shape)
 
 	# Tahta dolmaya yakın (%55+) oyuncunun ihtiyacına göre satır temizleyen uyumlu parça verilir;
-	# ancak late_pressure >= 0.65 olduğunda bu destek durur ki oyun sonsuza uzamasın, doğal bitsin.
-	var needs_rescue: bool = late_pressure < 0.65 and occupancy > RESCUE_OCCUPANCY_THRESHOLD + 0.15 * late_pressure and not rescue_candidates.is_empty()
+	# geç oyunda late_pressure arttıkça destek olasılığı kademeli olarak 0'a iner (ani duvar yerine pürüzsüz bitiş).
+	var rescue_prob: float = clampf(1.0 - maxf(0.0, (late_pressure - 0.35) / 0.45), 0.0, 1.0)
+	var needs_rescue: bool = occupancy > RESCUE_OCCUPANCY_THRESHOLD + 0.15 * late_pressure and not rescue_candidates.is_empty() and _rng.randf() < rescue_prob
 
 	for _attempt: int in range(MAX_SEARCH_ATTEMPTS):
 		var candidate: Array[BlockShape] = []
@@ -218,9 +219,10 @@ func generate_trio(board: Array[Array], allow_rescue_boost: bool = true) -> Arra
 			best_fallback = fb
 			best_used_rescue = fb_rescue
 
-	# Son güvenlik ağı (adil dağıtım kuralı): erken/orta oyunda çözülebilir set varken oyuncuya çözülemeyen set verilmez;
-	# ancak geç oyunda (late_pressure >= 0.75) sonsuza uzamaması için bu kırıntı can simidi durur.
-	if late_pressure < 0.75:
+	# Son güvenlik ağı (adil dağıtım kuralı): erken/orta oyunda çözülebilir set varken çözülemeyen set verilmez;
+	# geç oyunda (late_pressure > 0.55) kademeli olarak azalıp 0.85'te kapanır.
+	var tiny_prob: float = clampf(1.0 - maxf(0.0, (late_pressure - 0.55) / 0.30), 0.0, 1.0)
+	if _rng.randf() < tiny_prob:
 		var tiny_sets: Array = [["mono_1", "mono_1", "duo_h"], ["mono_1", "mono_1", "duo_v"], ["mono_1", "mono_1", "mono_1"]]
 		for ids: Array in tiny_sets:
 			var tiny: Array[BlockShape] = []

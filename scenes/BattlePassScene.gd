@@ -174,7 +174,7 @@ func _build_ui() -> void:
 	top_bar.add_theme_constant_override("separation", 10)
 
 	var back_btn := ThemeManager.make_back_button(func() -> void:
-		get_tree().change_scene_to_file("res://scenes/MainMenu.tscn")
+		ThemeManager.change_scene_smooth("res://scenes/MainMenu.tscn")
 	)
 	top_bar.add_child(back_btn)
 
@@ -680,17 +680,19 @@ func _create_reward_card(t: int, is_premium_track: bool) -> Button:
 		_draw_card_art_overlay(overlay, t, is_premium_track, claimed, claimable, locked_premium, reachable_locked_prem)
 	)
 	btn.add_child(overlay)
-	if claimable or claimed or reachable_locked_prem:
+	# Statik claimed kartları 30 FPS yeniden çizmeye gerek yok; sadece canlı/parlayanlar yenilenir
+	if claimable or reachable_locked_prem:
 		_card_overlays.append({"ov": overlay, "y": _get_tier_knot(t).y})
 
 	btn.pressed.connect(func() -> void:
-		if _scroll_drag_moved:
+		if _scroll_drag_moved or ThemeManager.was_recent_scroll_drag():
 			return
 		if BattlePass.can_claim(t, is_premium_track):
 			var spawn_pos: Vector2 = btn.global_position + btn.size * 0.5
 			if BattlePass.claim(t, is_premium_track):
 				AudioManager.play_purchase()
 				_spawn_claim_pop("+" + label, spawn_pos)
+				ThemeManager.spawn_flying_coins(spawn_pos, Vector2(620.0, 56.0), 5)
 		elif BattlePass.is_claimed(t, is_premium_track):
 			AudioManager.play_ui_click()
 		elif is_premium_track and not BattlePass.premium:
@@ -762,14 +764,18 @@ func _draw_card_art_overlay(ov: Control, t: int, is_premium: bool, claimed: bool
 			ov.draw_texture_rect(lock_ic, Rect2(Vector2(sz.x - 30.0, 9.0), Vector2(18, 18)), false, _tc(Color("#D6B588"), "text_dim"))
 
 
+var _cached_frame_sb: StyleBoxFlat = null
+
+
 func _draw_round_frame(ov: Control, r: Rect2, col: Color, width: int) -> void:
-	var sb := StyleBoxFlat.new()
-	sb.draw_center = false
-	sb.border_color = col
-	sb.set_border_width_all(width)
-	sb.set_corner_radius_all(14)
-	sb.anti_aliasing = true
-	sb.draw(ov.get_canvas_item(), r)
+	if _cached_frame_sb == null:
+		_cached_frame_sb = StyleBoxFlat.new()
+		_cached_frame_sb.draw_center = false
+		_cached_frame_sb.set_corner_radius_all(14)
+		_cached_frame_sb.anti_aliasing = true
+	_cached_frame_sb.border_color = col
+	_cached_frame_sb.set_border_width_all(width)
+	_cached_frame_sb.draw(ov.get_canvas_item(), r)
 
 
 func _draw_chain_line(ov: Control, a: Vector2, b: Vector2) -> void:

@@ -60,7 +60,7 @@ func _rebuild_shop() -> void:
 			shop_closed.emit()
 			queue_free()
 		else:
-			get_tree().change_scene_to_file("res://scenes/MainMenu.tscn")
+			ThemeManager.change_scene_smooth("res://scenes/MainMenu.tscn")
 	)
 	top_bar.add_child(back_btn)
 

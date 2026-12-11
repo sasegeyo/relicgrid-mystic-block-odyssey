@@ -9,6 +9,7 @@ var SETTINGS_PATH: String = TestMode.p("user://settings.cfg")
 const MIX_RATE: int = 22050
 const POOL_CHANNELS: int = 8
 const SFX_BUS_NAME: String = "SFX"
+const MUSIC_BUS_NAME: String = "Music"
 const SFX_COOLDOWN_MS: int = 70
 const MAX_PITCH_SCALE: float = 1.25
 
@@ -82,6 +83,18 @@ func _setup_audio_buses() -> void:
 		var lim: AudioEffect = _make_limiter(-1.5)
 		if lim != null:
 			AudioServer.add_bus_effect(sfx_idx, lim)
+	# Yumuşak fon müziği için ayrı "Music" kanalı (3200 Hz Low-Pass ile sıcak tını)
+	var mus_idx: int = AudioServer.get_bus_index(MUSIC_BUS_NAME)
+	if mus_idx < 0:
+		AudioServer.add_bus()
+		mus_idx = AudioServer.get_bus_count() - 1
+		AudioServer.set_bus_name(mus_idx, MUSIC_BUS_NAME)
+		AudioServer.set_bus_send(mus_idx, "Master")
+	if AudioServer.get_bus_effect_count(mus_idx) == 0:
+		var mlpf := AudioEffectLowPassFilter.new()
+		mlpf.cutoff_hz = 3200.0
+		mlpf.resonance = 0.35
+		AudioServer.add_bus_effect(mus_idx, mlpf)
 	# Master kanalının sonuna da -1.5 dB koruma Limiter'ı ekle
 	var master_idx: int = AudioServer.get_bus_index("Master")
 	if master_idx >= 0 and AudioServer.get_bus_effect_count(master_idx) == 0:
@@ -146,9 +159,10 @@ func _setup_music_player() -> void:
 	if DisplayServer.get_name() == "headless":
 		return
 	_music_player = AudioStreamPlayer.new()
-	_music_player.volume_db = -14.5
-	if bgm_music == null and ResourceLoader.exists("res://assets/audio/temple_bgm.wav"):
-		bgm_music = load("res://assets/audio/temple_bgm.wav")
+	_music_player.bus = MUSIC_BUS_NAME
+	_music_player.volume_db = -22.0
+	if bgm_music == null and ResourceLoader.exists("res://assets/audio/mystic_lullaby.wav"):
+		bgm_music = load("res://assets/audio/mystic_lullaby.wav")
 	if bgm_music is AudioStreamWAV:
 		var wav := bgm_music as AudioStreamWAV
 		wav.loop_mode = AudioStreamWAV.LOOP_FORWARD
@@ -193,7 +207,7 @@ func trigger_haptic(strength: int) -> void:
 
 
 func play_ui_click() -> void:
-	_play_stream(ui_click, 1.0, -1.0)
+	_play_stream(ui_click, randf_range(0.96, 1.04), -1.0)
 	trigger_haptic(HapticStrength.LIGHT)
 
 
@@ -203,12 +217,12 @@ func play_purchase() -> void:
 
 
 func play_pickup() -> void:
-	_play_stream(pickup, 1.0, -2.0)
+	_play_stream(pickup, randf_range(0.97, 1.03), -2.0)
 	trigger_haptic(HapticStrength.LIGHT)
 
 
 func play_place() -> void:
-	_play_stream(place, 1.0, -1.5)
+	_play_stream(place, randf_range(0.96, 1.04), -1.5)
 	trigger_haptic(HapticStrength.LIGHT)
 
 
@@ -328,20 +342,17 @@ func _play_stream(stream: AudioStream, pitch_scale: float, vol_offset_db: float)
 		return
 	if _players.is_empty():
 		return
-	# Aynı ses için 70 ms bekleme süresi (cooldown) ve üst üste binme (polyphony/clipping) engeli
+	# Aynı ses için 70 ms bekleme süresi (cooldown): sert stop() tıkırtısı olmadan yığılmayı engeller
 	var sid: int = stream.get_instance_id()
 	var now_ms: int = Time.get_ticks_msec()
 	if now_ms - int(_last_play_msec.get(sid, -999)) < SFX_COOLDOWN_MS:
 		return
 	_last_play_msec[sid] = now_ms
-	for existing in _players:
-		if existing.playing and existing.stream == stream:
-			existing.stop()
 	var p: AudioStreamPlayer = _players[_next_channel]
 	_next_channel = (_next_channel + 1) % _players.size()
 	p.stream = stream
 	p.pitch_scale = clampf(pitch_scale, 0.5, MAX_PITCH_SCALE)
-	p.volume_db = -5.5 + vol_offset_db
+	p.volume_db = -8.5 + vol_offset_db
 	p.play()
 
 

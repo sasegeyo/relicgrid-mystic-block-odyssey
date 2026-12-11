@@ -204,11 +204,61 @@ func _process(delta: float) -> void:
 		_modal_mosaic_strip.queue_redraw()
 
 
+var _biome_bg: Control = null
+
+
 func _on_theme_changed(_tid: String) -> void:
 	if _bg_rect != null:
 		_bg_rect.color = ThemeManager.get_color("bg_deep")
+	if _biome_bg != null and is_instance_valid(_biome_bg):
+		_biome_bg.queue_redraw()
 	if _progress_bar_canvas != null:
 		_progress_bar_canvas.queue_redraw()
+
+
+func _draw_biome_atmosphere() -> void:
+	if _biome_bg == null or not is_instance_valid(_biome_bg):
+		return
+	var sz: Vector2 = _biome_bg.size
+	if sz.x < 10.0 or sz.y < 10.0:
+		return
+	# 10 biyom için göz yormayan, düşük kontrastlı özgün ortam parıltısı ve tapınak silueti
+	const BIOME_TINTS: Array = [
+		Color("#2FA87A"), # 1 Zümrüt Orman
+		Color("#E59A38"), # 2 Altın Çöl
+		Color("#4FA8E8"), # 3 Buzul Zirve
+		Color("#D95B66"), # 4 Yakut Kanyon
+		Color("#9B6BF2"), # 5 Göksel Ametist
+		Color("#3AB5B0"), # 6 Mercan Lagün
+		Color("#C98A42"), # 7 Antik Kehribar
+		Color("#5E83E8"), # 8 Safir Gökada
+		Color("#E07352"), # 9 Volkanik Ocak
+		Color("#F2C94C")  # 10 Ebedi Tapınak
+	]
+	var accent: Color = ThemeManager.get_color("accent_secondary")
+	if GameState.active_mode == GameState.PlayMode.CAMPAIGN:
+		var bi: int = clampi(int((maxi(1, GameState.selected_stage) - 1) / 20), 0, BIOME_TINTS.size() - 1)
+		accent = BIOME_TINTS[bi]
+	var is_light: bool = ThemeManager.is_light_theme()
+	var glow_a: float = 0.08 if is_light else 0.11
+	# Yumuşak üst atmosfer halesi
+	var top_c := Vector2(sz.x * 0.5, sz.y * 0.12)
+	_biome_bg.draw_circle(top_c, sz.x * 0.62, Color(accent.r, accent.g, accent.b, glow_a * 0.55))
+	_biome_bg.draw_circle(top_c, sz.x * 0.36, Color(accent.r, accent.g, accent.b, glow_a))
+	# İnce alt ufuk silueti (oyun tahtasını boğmaz)
+	var sil_a: float = 0.05 if is_light else 0.07
+	var sil_col := Color(accent.r, accent.g, accent.b, sil_a)
+	var base_y: float = sz.y
+	var hills := PackedVector2Array([
+		Vector2(0.0, base_y),
+		Vector2(0.0, base_y - 110.0),
+		Vector2(sz.x * 0.22, base_y - 165.0),
+		Vector2(sz.x * 0.48, base_y - 125.0),
+		Vector2(sz.x * 0.76, base_y - 175.0),
+		Vector2(sz.x, base_y - 115.0),
+		Vector2(sz.x, base_y)
+	])
+	_biome_bg.draw_colored_polygon(hills, sil_col)
 
 
 func _build_layout() -> void:
@@ -218,6 +268,15 @@ func _build_layout() -> void:
 	_bg_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_bg_rect)
 	move_child(_bg_rect, 0)
+
+	_biome_bg = Control.new()
+	_biome_bg.name = "BiomeAtmosphere"
+	_biome_bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_biome_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_biome_bg.draw.connect(_draw_biome_atmosphere)
+	_biome_bg.resized.connect(_biome_bg.queue_redraw)
+	add_child(_biome_bg)
+	move_child(_biome_bg, 1)
 
 	var root_vbox: VBoxContainer = $SafeMargin/RootVBox
 	root_vbox.add_theme_constant_override("separation", 6)
@@ -633,6 +692,10 @@ func _build_layout() -> void:
 	modal_scroll.add_child(_modal_box)
 	modal_panel.add_child(modal_scroll)
 	center_wrap.add_child(modal_panel)
+	ThemeManager.bind_backdrop_close(center_wrap, modal_panel, func() -> void:
+		if is_paused and not session_ended and not _game_over_pending:
+			toggle_pause()
+	)
 	add_child(_modal_backdrop)
 
 
@@ -676,6 +739,8 @@ func _start_configured_level(clear_save: bool = true) -> void:
 			_resume_arch = -1
 			_run_initial_best = GameState.best_special_endless
 
+	if _biome_bg != null and is_instance_valid(_biome_bg):
+		_biome_bg.queue_redraw()
 	current_score = 0
 	displayed_score = 0.0
 	broken_obstacles = 0
@@ -938,11 +1003,12 @@ func _layout_floating_labels() -> void:
 	var cx: float = clampf(tl.x + sz.x * 0.5, max_w * 0.5 + 16.0, vp_w - max_w * 0.5 - 16.0)
 	for lbl in [_status_label, _combo_label]:
 		lbl.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	var st_h: float = maxf(34.0, _status_label.get_combined_minimum_size().y)
 	_status_label.position = Vector2(cx - max_w * 0.5, tl.y + 6.0)
-	_status_label.size = Vector2(max_w, 30.0)
-	var combo_h: float = 56.0
-	# Skor / durum şeridinin hemen altı (merkezi kapatmaz, _status_label ile çakışmaz)
-	_combo_label.position = Vector2(cx - max_w * 0.5, tl.y + 40.0)
+	_status_label.size = Vector2(max_w, st_h)
+	var combo_h: float = maxf(54.0, _combo_label.get_combined_minimum_size().y)
+	# Skor / durum şeridinin hemen altı (merkezi kapatmaz, _status_label ile hiçbir fontta çakışmaz)
+	_combo_label.position = Vector2(cx - max_w * 0.5, tl.y + 6.0 + st_h + 6.0)
 	_combo_label.size = Vector2(max_w, combo_h)
 
 
@@ -951,14 +1017,15 @@ func show_combo_popup(msg: String, col: Color = Color("#FDE68A")) -> void:
 		return
 	var txt: String = ThemeManager.localize(msg)
 	_combo_label.text = txt
-	# Ekran taşmasını önlemek için metin uzunluğuna göre otomatik yazı boyutu (auto-fit)
+	# Gerçek piksel genişliği ölçerek 10 dilde sıfır taşma (auto-fit)
+	var avail_w: float = maxf(200.0, _combo_label.size.x - 16.0)
+	var fnt: Font = ThemeManager.font_display if ThemeManager.font_display != null else ThemeDB.fallback_font
 	var fsz: int = 34
-	if txt.length() > 22:
-		fsz = 22
-	elif txt.length() > 15:
-		fsz = 27
-	elif txt.length() > 10:
-		fsz = 30
+	if fnt != null:
+		while fsz > 18 and fnt.get_string_size(txt, HORIZONTAL_ALIGNMENT_CENTER, -1, fsz).x > avail_w:
+			fsz -= 2
+	elif txt.length() > 18:
+		fsz = 24
 	_combo_label.add_theme_font_size_override("font_size", fsz)
 	_combo_label.add_theme_color_override("font_color", col)
 	_combo_label.pivot_offset = _combo_label.size * 0.5
@@ -1049,7 +1116,7 @@ func _on_combo_changed(combo_streak: int, remaining_grace: int, max_grace: int) 
 # --- PAUSE, SES, TİTREŞİM ---
 
 func toggle_pause() -> void:
-	if session_ended:
+	if session_ended or _game_over_pending:
 		return
 	is_paused = not is_paused
 	if is_paused:
@@ -1073,14 +1140,18 @@ func toggle_haptics() -> void:
 
 func _sync_economy_ui() -> void:
 	if _coin_lbl != null:
-		_coin_lbl.text = str(GameState.coins)
+		var old_c: int = int(_coin_lbl.text) if _coin_lbl.text.is_valid_int() else GameState.coins
+		if old_c != GameState.coins:
+			ThemeManager.animate_number(_coin_lbl, old_c, GameState.coins, 0.35)
+		else:
+			_coin_lbl.text = str(GameState.coins)
 	if _ad_banner_btn != null:
 		_ad_banner_btn.visible = not GameState.no_ads
 	_update_booster_buttons()
 
 
 func _on_joker_toggle_pressed() -> void:
-	if session_ended or is_paused:
+	if session_ended or is_paused or _game_over_pending:
 		return
 	var active_b: String = grid_board.active_booster if grid_board != null else ""
 	var rot_active: bool = piece_tray.rotate_mode_active if piece_tray != null else false
@@ -1156,7 +1227,7 @@ func _set_booster_btn(btn: Button, title_txt: String, icon_name: String, count: 
 
 
 func _on_booster_pressed(booster_id: String) -> void:
-	if session_ended or is_paused:
+	if session_ended or is_paused or _game_over_pending:
 		return
 
 	if booster_id == "rotate":
@@ -1555,7 +1626,7 @@ func _declined_offer() -> bool:
 
 
 func _is_actively_playing() -> bool:
-	if session_ended or is_paused or grid_board == null or piece_tray == null:
+	if session_ended or _game_over_pending or is_paused or grid_board == null or piece_tray == null:
 		return false
 	if _modal_backdrop != null and _modal_backdrop.visible:
 		return false
@@ -1830,6 +1901,8 @@ func _trigger_stage_clear() -> void:
 
 	_clear_modal_children()
 	_modal_backdrop.visible = true
+	if _modal_backdrop.get_child_count() > 0 and _modal_backdrop.get_child(0).get_child_count() > 0:
+		ThemeManager.animate_modal_open(_modal_backdrop.get_child(0).get_child(0) as Control, _modal_backdrop)
 
 	_modal_box.add_child(ThemeManager.make_title("ZAFER!", 48, "gold_light"))
 	_modal_box.add_child(_make_victory_stars(stars))
@@ -1891,7 +1964,7 @@ func _trigger_stage_clear() -> void:
 	menu_btn.custom_minimum_size = Vector2(0, 50)
 	menu_btn.pressed.connect(func() -> void:
 		AudioManager.play_pickup()
-		AdManager.on_game_end_continue(func() -> void: get_tree().change_scene_to_file("res://scenes/MainMenu.tscn"), _declined_offer())
+		AdManager.on_game_end_continue(func() -> void: ThemeManager.change_scene_smooth("res://scenes/MainMenu.tscn"), _declined_offer())
 	)
 	_modal_box.add_child(menu_btn)
 
@@ -1936,6 +2009,8 @@ func _trigger_game_over() -> void:
 
 	_clear_modal_children()
 	_modal_backdrop.visible = true
+	if _modal_backdrop.get_child_count() > 0 and _modal_backdrop.get_child(0).get_child_count() > 0:
+		ThemeManager.animate_modal_open(_modal_backdrop.get_child(0).get_child(0) as Control, _modal_backdrop)
 
 	var is_goal_mode: bool = GameState.active_mode in [GameState.PlayMode.CAMPAIGN, GameState.PlayMode.DAILY_MOSAIC]
 	var score_left: int = maxi(0, target_score - current_score)
@@ -2006,7 +2081,7 @@ func _trigger_game_over() -> void:
 	menu_btn.custom_minimum_size = Vector2(0, 50)
 	menu_btn.pressed.connect(func() -> void:
 		AudioManager.play_pickup()
-		AdManager.on_game_end_continue(func() -> void: get_tree().change_scene_to_file("res://scenes/MainMenu.tscn"), _declined_offer())
+		AdManager.on_game_end_continue(func() -> void: ThemeManager.change_scene_smooth("res://scenes/MainMenu.tscn"), _declined_offer())
 	)
 	_modal_box.add_child(menu_btn)
 
@@ -2042,6 +2117,8 @@ func _open_pause_modal() -> void:
 
 	_clear_modal_children()
 	_modal_backdrop.visible = true
+	if _modal_backdrop.get_child_count() > 0 and _modal_backdrop.get_child(0).get_child_count() > 0:
+		ThemeManager.animate_modal_open(_modal_backdrop.get_child(0).get_child(0) as Control, _modal_backdrop)
 
 	var sequence_items: Array[Control] = []
 
@@ -2177,7 +2254,7 @@ func _open_pause_modal() -> void:
 		map_btn.pressed.connect(func() -> void:
 			save_current_progress()
 			AudioManager.play_pickup()
-			get_tree().change_scene_to_file("res://scenes/CampaignMap.tscn")
+			ThemeManager.change_scene_smooth("res://scenes/CampaignMap.tscn")
 		)
 		gameplay_vb.add_child(map_btn)
 
@@ -2192,7 +2269,7 @@ func _open_pause_modal() -> void:
 	menu_btn.pressed.connect(func() -> void:
 		save_current_progress()
 		AudioManager.play_pickup()
-		AdManager.on_game_end_continue(func() -> void: get_tree().change_scene_to_file("res://scenes/MainMenu.tscn"), false)
+		AdManager.on_game_end_continue(func() -> void: ThemeManager.change_scene_smooth("res://scenes/MainMenu.tscn"), false)
 	)
 	_modal_box.add_child(menu_btn)
 	sequence_items.append(menu_btn)
@@ -2422,6 +2499,8 @@ func skip_tutorial() -> void:
 		GameState.tutorial_coins_claimed = true
 		GameState.save_game()
 	grid_board.import_occupied_cells([])
+	if _biome_bg != null and is_instance_valid(_biome_bg):
+		_biome_bg.queue_redraw()
 	current_score = 0
 	displayed_score = 0.0
 	moves_used = 0
@@ -2461,6 +2540,8 @@ func _advance_tutorial(lines: int) -> void:
 		GameState.tutorial_coins_claimed = true
 		GameState.save_game()
 	# Rehber puanları (her adımda tahta boşaldığı için büyük bonuslar) sayılmaz: serbest oyun 0'dan başlar
+	if _biome_bg != null and is_instance_valid(_biome_bg):
+		_biome_bg.queue_redraw()
 	current_score = 0
 	displayed_score = 0.0
 	moves_used = 0
@@ -2650,9 +2731,20 @@ func _show_all_clear_dopamine_banner(score_bonus: int, gold_bonus: int) -> void:
 	card.add_child(vb)
 	center.add_child(card)
 
+	card.resized.connect(func() -> void: card.pivot_offset = card.size * 0.5)
+
+	if JuicyEffectsManager.reduced_motion():
+		card.scale = Vector2.ONE
+		card.modulate.a = 0.0
+		var tw_rm := create_tween()
+		tw_rm.tween_property(card, "modulate:a", 1.0, 0.14)
+		tw_rm.tween_interval(0.50)
+		tw_rm.tween_property(card, "modulate:a", 0.0, 0.22)
+		tw_rm.tween_callback(layer.queue_free)
+		return
+
 	card.scale = Vector2(0.35, 0.35)
 	card.modulate.a = 0.0
-	card.resized.connect(func() -> void: card.pivot_offset = card.size * 0.5)
 
 	var tw := create_tween()
 	tw.set_parallel(true)

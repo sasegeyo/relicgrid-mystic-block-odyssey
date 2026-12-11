@@ -14,6 +14,8 @@ const ThemePickerModalScript := preload("res://scripts/ThemePickerModal.gd")
 const KvkkConsentModalScript := preload("res://scripts/KvkkConsentModal.gd")
 
 var _time_acc: float = 0.0
+var _redraw_acc: float = 0.0
+var _dust_particles: CPUParticles2D = null
 var _backdrop_canvas: Control
 var _endless_orb: Control
 var _mosaic_strip: Control
@@ -56,6 +58,9 @@ func _ready() -> void:
 	dust.scale_amount_min = 2.0
 	dust.scale_amount_max = 4.5
 	dust.color = Color(0.99, 0.90, 0.54, 0.22)
+	dust.emitting = not ThemeManager.reduced_motion
+	dust.visible = not ThemeManager.reduced_motion
+	_dust_particles = dust
 	add_child(dust)
 	move_child(dust, 1)
 
@@ -191,7 +196,24 @@ func _notification(what: int) -> void:
 
 
 func _process(delta: float) -> void:
+	if _dust_particles != null and is_instance_valid(_dust_particles):
+		var want_dust: bool = not ThemeManager.reduced_motion
+		if _dust_particles.emitting != want_dust:
+			_dust_particles.emitting = want_dust
+			_dust_particles.visible = want_dust
+	if ThemeManager.reduced_motion:
+		return
+	if _active_overlay != null and is_instance_valid(_active_overlay) and _active_overlay.visible:
+		return
+	if _endless_modal != null and is_instance_valid(_endless_modal) and _endless_modal.visible:
+		return
+	if _exit_modal != null and is_instance_valid(_exit_modal) and _exit_modal.visible:
+		return
 	_time_acc += delta
+	_redraw_acc += delta
+	if _redraw_acc < 0.05:
+		return
+	_redraw_acc = 0.0
 	if _backdrop_canvas != null:
 		_backdrop_canvas.queue_redraw()
 	if _endless_orb != null and is_instance_valid(_endless_orb):
@@ -241,7 +263,7 @@ func _rebuild_menu() -> void:
 	shop_btn.pressed.connect(func() -> void:
 		AudioManager.play_sfx("ui_click")
 		ScenePreloaderScript.wait_done()
-		get_tree().change_scene_to_file("res://scenes/ShopScene.tscn")
+		ThemeManager.change_scene_smooth("res://scenes/ShopScene.tscn")
 	)
 	top_bar.add_child(shop_btn)
 
@@ -349,7 +371,7 @@ func _rebuild_menu() -> void:
 		if saved_endless_mode != -1:
 			# Oyuncu ara verdiyse Sonsuz Modda kaldığı yerden anında devam eder
 			GameState.active_mode = saved_endless_mode as GameState.PlayMode
-			get_tree().change_scene_to_file("res://scenes/GameScene.tscn")
+			ThemeManager.change_scene_smooth("res://scenes/GameScene.tscn")
 		else:
 			_endless_modal.visible = true
 	)
@@ -373,14 +395,14 @@ func _rebuild_menu() -> void:
 
 	var btn_camp := _make_mode_button("%s%d/%d" % [ThemeManager.t("adventure_prefix"), GameState.unlocked_stage, GameState.MAX_CAMPAIGN_STAGE], "sword", "emerald", func() -> void:
 		GameState.campaign_page = int((GameState.unlocked_stage - 1) / 20)
-		get_tree().change_scene_to_file("res://scenes/CampaignMap.tscn")
+		ThemeManager.change_scene_smooth("res://scenes/CampaignMap.tscn")
 	)
 	sub_grid.add_child(btn_camp)
 
 	var daily_done: bool = GameState.is_daily_completed_today()
 	var btn_daily := _make_mode_button(ThemeManager.t("daily"), "check" if daily_done else "sun", "amber_solid", func() -> void:
 		GameState.active_mode = GameState.PlayMode.DAILY_MOSAIC
-		get_tree().change_scene_to_file("res://scenes/GameScene.tscn")
+		ThemeManager.change_scene_smooth("res://scenes/GameScene.tscn")
 	)
 	sub_grid.add_child(btn_daily)
 	action_vb.add_child(sub_grid)
@@ -426,18 +448,18 @@ func _rebuild_menu() -> void:
 	nav_bar.add_child(nav_quest)
 
 	var nav_pass := _make_nav_tab("medal", "gold", BattlePass.get_claimable_count(), func() -> void:
-		get_tree().change_scene_to_file("res://scenes/BattlePassScene.tscn")
+		ThemeManager.change_scene_smooth("res://scenes/BattlePassScene.tscn")
 	)
 	nav_bar.add_child(nav_pass)
 
 	var league_badge: Dictionary = GameState.get_league_badge_info()
 	var nav_league := _make_nav_tab("trophy", "purple", int(league_badge.get("count", 0)), func() -> void:
-		get_tree().change_scene_to_file("res://scenes/WeeklyCohort.tscn")
+		ThemeManager.change_scene_smooth("res://scenes/WeeklyCohort.tscn")
 	, str(league_badge.get("text", "")))
 	nav_bar.add_child(nav_league)
 
 	var nav_clan := _make_nav_tab("star", "emerald", GameState.get_claimable_clan_chest_count(), func() -> void:
-		get_tree().change_scene_to_file("res://scenes/ClanScene.tscn")
+		ThemeManager.change_scene_smooth("res://scenes/ClanScene.tscn")
 	)
 	nav_bar.add_child(nav_clan)
 
@@ -460,7 +482,7 @@ func _rebuild_menu() -> void:
 		ad_bar.pressed.connect(func() -> void:
 			AudioManager.play_sfx("ui_click")
 			ScenePreloaderScript.wait_done()
-			get_tree().change_scene_to_file("res://scenes/ShopScene.tscn")
+			ThemeManager.change_scene_smooth("res://scenes/ShopScene.tscn")
 		)
 		main_vbox.add_child(ad_bar)
 
@@ -589,7 +611,7 @@ func _build_endless_selector_modal() -> void:
 		func() -> void:
 			AudioManager.play_sfx("ui_click")
 			GameState.active_mode = GameState.PlayMode.MODE_NORMAL_ENDLESS
-			get_tree().change_scene_to_file("res://scenes/GameScene.tscn")
+			ThemeManager.change_scene_smooth("res://scenes/GameScene.tscn")
 	))
 
 	cards_hb.add_child(_make_endless_mode_card(
@@ -601,7 +623,7 @@ func _build_endless_selector_modal() -> void:
 		func() -> void:
 			AudioManager.play_sfx("ui_click")
 			GameState.active_mode = GameState.PlayMode.MODE_SPECIAL_ENDLESS
-			get_tree().change_scene_to_file("res://scenes/GameScene.tscn")
+			ThemeManager.change_scene_smooth("res://scenes/GameScene.tscn")
 	))
 
 	vb.add_child(cards_hb)

@@ -128,6 +128,7 @@ func set_consent(granted: bool, source: String = "kvkk") -> void:
 	consent_timestamp = Time.get_datetime_string_from_system()
 	_initialized = true
 	if consent_granted:
+		_sync_ab_to_firebase()
 		_record_session_start(GameState.get_today_key())
 		log_event("kvkk_consent_accepted", {"source": source})
 		_flush_pending_events()
@@ -431,6 +432,13 @@ func _assign_ab_groups() -> void:
 	for test in ab_assignments.keys():
 		if not AB_TESTS.has(test):
 			ab_assignments.erase(test)
+	if consent_granted:
+		_sync_ab_to_firebase()
+
+
+func _sync_ab_to_firebase() -> void:
+	if not consent_granted:
+		return
 	if _firebase != null and _firebase.has_method("set_user_property"):
 		for test in ab_assignments.keys():
 			_firebase.call("set_user_property", "ab_" + str(test), str(ab_assignments[test]))
