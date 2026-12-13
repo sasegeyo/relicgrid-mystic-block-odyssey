@@ -942,6 +942,14 @@ func localize(txt: String) -> String:
 	return LocaleDataScript.translate_text(txt, lang)
 
 
+## Türkçe uyumlu büyük harf dönüşümü: GDScript .to_upper() "i" harfini "I" yapar ("MISTIK");
+## Türkçe dilinde "i" -> "İ" ve "ı" -> "I" dönüşümüyle doğru görünüm sağlanır.
+func tr_upper(txt: String) -> String:
+	if lang == "tr":
+		return txt.replace("i", "İ").replace("ı", "I").to_upper()
+	return txt.to_upper()
+
+
 func t(key: String) -> String:
 	var tbl: Dictionary = LOCALES.get(lang, LOCALES["en"])
 	if tbl.has(key):

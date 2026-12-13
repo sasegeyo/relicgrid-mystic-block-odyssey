@@ -469,7 +469,7 @@ func _make_theme_card(theme_id: String) -> PanelContainer:
 	)
 	hb.add_child(swatch)
 
-	var name_lbl := ThemeManager.make_label(str(t_data["name"]).to_upper(), 20, "gold_light" if equipped else "text_main")
+	var name_lbl := ThemeManager.make_label(ThemeManager.tr_upper(ThemeManager.localize(str(t_data["name"]))), 20, "gold_light" if equipped else "text_main")
 	# Kart, temanın kendi rengindedir (açık modda koyu temalar koyu satır): yazı rengi o zemine göre seçilir.
 	name_lbl.add_theme_color_override("font_color", Color("#FDF4E7") if card_bg.get_luminance() < 0.45 else Color("#4A2E22"))
 	name_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL

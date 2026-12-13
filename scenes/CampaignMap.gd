@@ -170,7 +170,7 @@ func _rebuild_chapter() -> void:
 		_map.add_child(node)
 		_nodes[st] = node
 	_map.move_child(_arrow, -1)
-	var biome: String = ThemeManager.localize(LevelGenerator.get_biome_name_for_stage(_first)).to_upper()
+	var biome: String = ThemeManager.tr_upper(ThemeManager.localize(LevelGenerator.get_biome_name_for_stage(_first)))
 	_chapter_lbl.text = "%s  ·  %d-%d" % [biome, _first, _last]
 	_prev_btn.disabled = _chapter <= 0
 	_next_btn.disabled = _last >= GameState.MAX_CAMPAIGN_STAGE
@@ -458,7 +458,7 @@ func _draw_map() -> void:
 		if (st - 1) % STAGES_PER_BIOME != 0:
 			continue
 		var c3: Vector2 = _node_center(st)
-		var name_txt: String = ThemeManager.localize(LevelGenerator.get_biome_name_for_stage(st)).to_upper()
+		var name_txt: String = ThemeManager.tr_upper(ThemeManager.localize(LevelGenerator.get_biome_name_for_stage(st)))
 		var bw: float = 260.0
 		var r3 := Rect2(Vector2(w * 0.5 - bw * 0.5, c3.y + 66), Vector2(bw, 42))
 		ClayArt.puffy(_map, r3, td["card_bg"], 21.0, 5.0)

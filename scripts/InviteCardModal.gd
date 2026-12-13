@@ -237,7 +237,7 @@ func _resolve_card_banner() -> Dictionary:
 		bg_d = Color("#1E293B")
 		card_d = Color("#334155")
 	return {
-		"name": str(td.get("name", "KLASİK SANCAK")).to_upper(),
+		"name": ThemeManager.tr_upper(ThemeManager.localize(str(td.get("name", "KLASİK SANCAK")))),
 		"bg1": card_d,
 		"bg2": bg_d,
 		"accent": acc,

@@ -69,9 +69,23 @@ func _build_ui() -> void:
 	ThemeManager.bind_backdrop_close(center, dialog, _close_panel)
 	ThemeManager.animate_modal_open(dialog, bg)
 
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var vp_h: float = get_viewport_rect().size.y if get_viewport() != null else 1280.0
+	scroll.custom_minimum_size = Vector2(584, minf(maxf(vp_h - 160.0, 620.0), 1020.0))
+	dialog.add_child(scroll)
+	var TouchScroll = load("res://scripts/TouchScrollHelper.gd")
+	if TouchScroll != null:
+		var ts: Node = TouchScroll.new()
+		scroll.add_child(ts)
+		ts.attach(scroll)
+
 	var vb := VBoxContainer.new()
-	vb.add_theme_constant_override("separation", 18)
-	dialog.add_child(vb)
+	vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	vb.add_theme_constant_override("separation", 16)
+	scroll.add_child(vb)
 
 	var seq_items: Array[Control] = []
 
