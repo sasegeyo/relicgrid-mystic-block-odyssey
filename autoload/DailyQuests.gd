@@ -16,13 +16,13 @@ const QUESTS_PER_DAY: int = 3
 ## type: ilerleme türü. targets: [kolay, orta, zor]. text: %d hedefle doldurulur.
 ## max_type: true ise ilerleme toplanmaz, tek oyundaki en iyi değer alınır.
 const POOL: Array = [
-	{"type": "games", "text": "%d oyun bitir", "targets": [2, 3, 5], "xp": [60, 90, 140], "coins": [20, 30, 50]},
-	{"type": "score_game", "text": "Tek oyunda %d puan yap", "targets": [800, 1500, 2500], "xp": [70, 110, 160], "coins": [25, 40, 60], "max_type": true},
-	{"type": "lines", "text": "%d satır temizle", "targets": [15, 30, 50], "xp": [60, 100, 150], "coins": [20, 35, 55]},
-	{"type": "combo", "text": "%d kez aynı anda 2+ satır temizle", "targets": [2, 4, 7], "xp": [70, 110, 160], "coins": [25, 40, 60]},
-	{"type": "booster", "text": "%d güçlendirici kullan", "targets": [1, 2, 3], "xp": [50, 80, 110], "coins": [15, 25, 35]},
-	{"type": "stage_win", "text": "%d Macera bölümü geç veya Sonsuz'da %d puan yap", "targets": [1, 2, 3], "alt_type": "endless_score", "alt_targets": [2000, 3500, 5000], "xp": [70, 110, 150], "coins": [25, 40, 55]},
-	{"type": "daily", "text": "Günlük oyunu tamamla veya %d satır temizle", "targets": [1, 1, 1], "alt_type": "lines", "alt_targets": [25, 25, 25], "xp": [90, 90, 90], "coins": [30, 30, 30]},
+	{"type": "games", "text": "%d oyun bitir", "targets": [2, 3, 5], "xp": [60, 90, 140], "coins": [3, 5, 8]},
+	{"type": "score_game", "text": "Tek oyunda %d puan yap", "targets": [800, 1500, 2500], "xp": [70, 110, 160], "coins": [4, 6, 10], "max_type": true},
+	{"type": "lines", "text": "%d satır temizle", "targets": [15, 30, 50], "xp": [60, 100, 150], "coins": [3, 5, 8]},
+	{"type": "combo", "text": "%d kez aynı anda 2+ satır temizle", "targets": [2, 4, 7], "xp": [70, 110, 160], "coins": [4, 6, 10]},
+	{"type": "booster", "text": "%d güçlendirici kullan", "targets": [1, 2, 3], "xp": [50, 80, 110], "coins": [2, 4, 6]},
+	{"type": "stage_win", "text": "%d Macera bölümü geç veya Sonsuz'da %d puan yap", "targets": [1, 2, 3], "alt_type": "endless_score", "alt_targets": [2000, 3500, 5000], "xp": [70, 110, 150], "coins": [4, 6, 10]},
+	{"type": "daily", "text": "Günlük oyunu tamamla veya %d satır temizle", "targets": [1, 1, 1], "alt_type": "lines", "alt_targets": [25, 25, 25], "xp": [90, 90, 90], "coins": [5, 5, 5]},
 ]
 ## Üç görevin hepsi alınınca verilen bonus.
 const ALL_DONE_BONUS: Dictionary = {"booster": "bomb", "amount": 1}
@@ -334,7 +334,8 @@ func _notification(what: int) -> void:
 
 ## Hemen yazar (testler ve kritik anlar için).
 func _save_now() -> void:
-	_save_writer().join()
+	if _writer != null:
+		_writer.join()
 	_save_queued = false
 	var save_ok: bool = SafeSave.write_json(SAVE_PATH, _save_payload())
 	last_save_ok = save_ok
@@ -348,7 +349,22 @@ func _load() -> void:
 	var parsed: Variant = SafeSave.read_json(SAVE_PATH)
 	if typeof(parsed) != TYPE_DICTIONARY:
 		return
-	var d: Dictionary = parsed
+	_apply_save_dict(parsed as Dictionary)
+
+
+func export_cloud_payload() -> Dictionary:
+	return _save_payload().duplicate(true)
+
+
+func import_cloud_payload(data: Dictionary) -> void:
+	if data.is_empty():
+		return
+	_apply_save_dict(data)
+	_save_now()
+	quests_updated.emit()
+
+
+func _apply_save_dict(d: Dictionary) -> void:
 	day_key = SafeSave.as_str(d, "day_key", "")
 	bonus_claimed = SafeSave.as_bool(d, "bonus_claimed", false)
 	quests = []

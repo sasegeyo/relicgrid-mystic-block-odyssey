@@ -5,6 +5,7 @@ signal closed
 
 var _claim_btn: Button
 var _claimed_today: bool = false
+var _closed_once: bool = false
 
 
 func _ready() -> void:
@@ -21,6 +22,9 @@ func _notification(what: int) -> void:
 
 
 func _close() -> void:
+	if _closed_once:
+		return
+	_closed_once = true
 	AudioManager.play_ui_click()
 	closed.emit()
 	queue_free()
@@ -88,7 +92,8 @@ func _build_ui() -> void:
 			var res: Dictionary = GameState.claim_daily_login()
 			if not res.is_empty():
 				AudioManager.play_purchase()
-				ThemeManager.spawn_flying_coins(_claim_btn.global_position + _claim_btn.size * 0.5, Vector2(96.0, 56.0), 6)
+				if int(res.get("coins", 0)) > 0:
+					ThemeManager.spawn_flying_coins(_claim_btn.global_position + _claim_btn.size * 0.5, Vector2(96.0, 56.0), 6)
 				_claimed_today = true
 				for ch in get_children():
 					remove_child(ch)

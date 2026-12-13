@@ -10,6 +10,7 @@ const ScenePreloaderScript := preload("res://scripts/ScenePreloader.gd")
 const SettingsPanelScript := preload("res://scripts/SettingsPanel.gd")
 const DailyLoginPanelScript := preload("res://scripts/DailyLoginPanel.gd")
 const AchievementsPanelScript := preload("res://scripts/AchievementsPanel.gd")
+const FriendsPanelScript := preload("res://scripts/FriendsPanel.gd")
 const ThemePickerModalScript := preload("res://scripts/ThemePickerModal.gd")
 const KvkkConsentModalScript := preload("res://scripts/KvkkConsentModal.gd")
 
@@ -267,9 +268,28 @@ func _rebuild_menu() -> void:
 	)
 	top_bar.add_child(shop_btn)
 
+	var friends_btn := ThemeManager.make_button("", 22, "emerald", 16, "share")
+	friends_btn.custom_minimum_size = Vector2(60, 60)
+	friends_btn.tooltip_text = ThemeManager.localize("ARKADAŞLAR")
+	friends_btn.pressed.connect(func() -> void:
+		if _active_overlay != null and is_instance_valid(_active_overlay):
+			return
+		AudioManager.play_sfx("ui_click")
+		var fp: Control = FriendsPanelScript.new()
+		_active_overlay = fp
+		fp.closed.connect(func() -> void:
+			_active_overlay = null
+			_rebuild_menu.call_deferred()
+		)
+		add_child(fp)
+	)
+	top_bar.add_child(friends_btn)
+
 	var settings_btn := ThemeManager.make_button("", 22, "stone", 16, "settings")
 	settings_btn.custom_minimum_size = Vector2(60, 60)
 	settings_btn.pressed.connect(func() -> void:
+		if _active_overlay != null and is_instance_valid(_active_overlay):
+			return
 		AudioManager.play_sfx("ui_click")
 		var sp: Control = SettingsPanelScript.new()
 		_active_overlay = sp
@@ -336,6 +356,9 @@ func _rebuild_menu() -> void:
 	bp_hb.add_theme_constant_override("separation", 8)
 	bp_hb.add_child(ThemeManager.make_icon("trophy", 22, "gold_light"))
 	bp_hb.add_child(ThemeManager.make_label("%s: %d" % [ThemeManager.localize("EN İYİ"), best_val], 20, "gold_light", true))
+	if GameState.vip:
+		var vip_tag := ThemeManager.make_label("· ★ VIP", 18, Color("#FDE047"), true)
+		bp_hb.add_child(vip_tag)
 	if GameState.player_title != "":
 		var title_tag := ThemeManager.make_label("· ✦ %s" % ThemeManager.localize(GameState.player_title), 16, "accent_secondary", true)
 		bp_hb.add_child(title_tag)
@@ -407,19 +430,34 @@ func _rebuild_menu() -> void:
 	sub_grid.add_child(btn_daily)
 	action_vb.add_child(sub_grid)
 
-	# 7 Günlük Mozaik Rün Şeridi (başlıklı kompakt seri takibi)
+	# 7 Günlük Mozaik Rün Şeridi (kompakt seri takibi + tıklanınca Günlük Bulmaca kısayolu)
 	var mosaic_card := _make_flat_card()
+	mosaic_card.mouse_filter = Control.MOUSE_FILTER_STOP
+	mosaic_card.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	mosaic_card.gui_input.connect(func(ev: InputEvent) -> void:
+		if (ev is InputEventMouseButton and (ev as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT and (ev as InputEventMouseButton).pressed) \
+				or (ev is InputEventScreenTouch and (ev as InputEventScreenTouch).pressed):
+			AudioManager.play_ui_click()
+			GameState.active_mode = GameState.PlayMode.DAILY_MOSAIC
+			ThemeManager.change_scene_smooth("res://scenes/GameScene.tscn")
+	)
 	var mosaic_vb := VBoxContainer.new()
-	mosaic_vb.add_theme_constant_override("separation", 6)
+	mosaic_vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	mosaic_vb.add_theme_constant_override("separation", 4)
 	var mosaic_head := HBoxContainer.new()
-	var mosaic_title := ThemeManager.make_label("HAFTALIK MOZAİK", 16, "gold_light")
+	mosaic_head.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var mosaic_title := ThemeManager.make_label("HAFTALIK MOZAİK", 15, "gold_light")
+	mosaic_title.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	mosaic_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	mosaic_head.add_child(mosaic_title)
 	if GameState.daily_streak > 0:
-		mosaic_head.add_child(ThemeManager.make_label(ThemeManager.localize("%d gün seri") % GameState.daily_streak, 15, "text_dim"))
+		var streak_lbl := ThemeManager.make_label(ThemeManager.localize("%d gün seri") % GameState.daily_streak, 14, "text_dim")
+		streak_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		mosaic_head.add_child(streak_lbl)
 	mosaic_vb.add_child(mosaic_head)
 	_mosaic_strip = Control.new()
-	_mosaic_strip.custom_minimum_size = Vector2(0, 74)
+	_mosaic_strip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_mosaic_strip.custom_minimum_size = Vector2(0, 62)
 	_mosaic_strip.draw.connect(_draw_weekly_mosaic_strip)
 	mosaic_vb.add_child(_mosaic_strip)
 	mosaic_card.add_child(mosaic_vb)
@@ -437,6 +475,8 @@ func _rebuild_menu() -> void:
 	nav_bar.add_theme_constant_override("separation", 10)
 
 	var nav_quest := _make_nav_tab("quest", "emerald", DailyQuests.get_claimable_count(), func() -> void:
+		if _active_overlay != null and is_instance_valid(_active_overlay):
+			return
 		var panel: Control = QuestsPanelScript.new()
 		_active_overlay = panel
 		panel.closed.connect(func() -> void:
@@ -464,6 +504,8 @@ func _rebuild_menu() -> void:
 	nav_bar.add_child(nav_clan)
 
 	var nav_ach := _make_nav_tab("flame", "amber_solid", GameState.get_unclaimed_achievement_count(), func() -> void:
+		if _active_overlay != null and is_instance_valid(_active_overlay):
+			return
 		var ap: Control = AchievementsPanelScript.new()
 		_active_overlay = ap
 		ap.closed.connect(func() -> void:
@@ -541,13 +583,6 @@ func _make_badge(n: int, label_override: String = "") -> Control:
 	badge.offset_left = -20
 	badge.offset_top = -10
 	return badge
-
-
-func _league_rank_text() -> String:
-	for e in GameState.get_cohort_standings():
-		if bool(e["is_player"]):
-			return "#%d" % int(e["rank"])
-	return "-"
 
 
 ## İnce taş kenarlı düz kart (istatistik ve mozaik için).
@@ -724,28 +759,6 @@ func _make_endless_mode_card(
 	return card
 
 
-func _make_stat_pill(caption: String, big_num: String, sub_num: String, accent: Color) -> PanelContainer:
-	var p := _make_flat_card()
-	p.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var vb := VBoxContainer.new()
-	vb.alignment = BoxContainer.ALIGNMENT_CENTER
-	vb.add_theme_constant_override("separation", 2)
-	var cap_lbl := ThemeManager.make_label(caption, 15, "text_dim", true)
-	cap_lbl.clip_text = true
-	cap_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	ThemeManager.autofit_text(cap_lbl, 15, 11)
-	var num_lbl := ThemeManager.make_label(big_num, 32, accent, true)
-	var sub_lbl := ThemeManager.make_label(sub_num, 16, "text_main", true)
-	sub_lbl.clip_text = true
-	sub_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	ThemeManager.autofit_text(sub_lbl, 16, 11)
-	vb.add_child(cap_lbl)
-	vb.add_child(num_lbl)
-	vb.add_child(sub_lbl)
-	p.add_child(vb)
-	return p
-
-
 func _draw_mystic_backdrop() -> void:
 	var td: Dictionary = ThemeManager.get_theme_data()
 	var sz: Vector2 = _backdrop_canvas.size
@@ -912,11 +925,11 @@ func _run_extras_queue(queue: Array) -> void:
 		"gift":
 			item = AdManager.pop_gift_notice()
 		"vip_wheel":
-			note_modal_shown("vip_wheel")
 			if AdManager.show_vip_wheel(func() -> void:
 				_rebuild_menu.call_deferred()
 				_run_extras_queue(queue)
 			):
+				note_modal_shown("vip_wheel")
 				return
 		"starter":
 			GameState.mark_starter_pack_shown()

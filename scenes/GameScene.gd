@@ -5,6 +5,7 @@ extends Control
 
 const ShopScenePacked := preload("res://scenes/ShopScene.tscn")
 const SafeAreaScript := preload("res://scripts/SafeArea.gd")
+const InviteCardModalScript := preload("res://scripts/InviteCardModal.gd")
 const DAY_LETTERS: Array = ["P", "S", "Ç", "P", "C", "C", "P"]
 const DAY_LETTERS_EN: Array = ["M", "T", "W", "T", "F", "S", "S"] # Türkçe dışındaki dillerde haftanın günleri
 const HYPE_WORDS: Array = ["HARİKA!", "MÜKEMMEL!", "EFSANE!", "DURDURULAMAZ!"]
@@ -68,11 +69,14 @@ var piece_tray: PieceTray
 
 # Üst Bar ve HUD
 var _bg_rect: ColorRect
+var _best_panel: PanelContainer = null
+var _score_pill_tween: Tween = null
+var _combo_tilt_sign: float = 1.0
 var _score_holder: Control
 var _combo_pause_announced: bool = false
+var _combo_tip_shown: bool = false
+var _fever_tip_shown: bool = false
 var _title_lbl: Label
-var _coin_lbl: Label
-var _sound_btn: Button
 var _score_val_lbl: Label
 var _goal_pill: HBoxContainer
 var _best_val_lbl: Label
@@ -97,18 +101,12 @@ const STATUS_QUEUE_MAX: int = 2
 var _status_queue: Array = []
 var _status_shown_at: float = -100.0
 
-# Joker (Güçlendirici) Açılır Menüsü & Butonları
+# Joker (Güçlendirici) Butonları (_joker_toggle_btn test sözleşmesi için null tutulur)
 var _joker_toggle_btn: Button
-var _joker_backdrop: ColorRect
-var _joker_dropdown: PanelContainer
-var _joker_cards_vb: VBoxContainer
-var _joker_drawer_open: bool = false
-var _btn_hammer: Button
-var _btn_rotate: Button
-var _btn_refresh: Button
-var _btn_bomb: Button
 var _quick_booster_btns: Dictionary = {}
 var _ad_banner_btn: Button
+var _ad_zone: Control = null
+var _ambient_motes: CPUParticles2D = null
 
 # Modal Katmanı
 var _modal_backdrop: ColorRect
@@ -176,9 +174,6 @@ func _notification(what: int) -> void:
 		# Reklam/hediye penceresi açıksa geri tuşunu o pencere kendisi işler
 		if AdManager.is_showing():
 			return
-		if _joker_drawer_open:
-			_set_joker_drawer_open(false)
-			return
 		# Açık mağaza katmanı varsa önce onu kapat
 		for ch in get_children():
 			if ch.has_signal("shop_closed"):
@@ -187,6 +182,10 @@ func _notification(what: int) -> void:
 				return
 		if not session_ended:
 			toggle_pause()
+
+
+func _exit_tree() -> void:
+	JuicyEffectsManager.clear_active_fx()
 
 
 func _process(delta: float) -> void:
@@ -200,7 +199,12 @@ func _process(delta: float) -> void:
 		_score_val_lbl.text = str(int(round(displayed_score)))
 		if _score_holder != null:
 			_score_holder.queue_redraw()
-	if _modal_mosaic_strip != null and is_instance_valid(_modal_mosaic_strip):
+	if _ambient_motes != null and is_instance_valid(_ambient_motes):
+		var want_motes: bool = not ThemeManager.reduced_motion
+		if _ambient_motes.emitting != want_motes:
+			_ambient_motes.emitting = want_motes
+			_ambient_motes.visible = want_motes
+	if _modal_mosaic_strip != null and is_instance_valid(_modal_mosaic_strip) and not JuicyEffectsManager.reduced_motion():
 		_modal_mosaic_strip.queue_redraw()
 
 
@@ -222,43 +226,129 @@ func _draw_biome_atmosphere() -> void:
 	var sz: Vector2 = _biome_bg.size
 	if sz.x < 10.0 or sz.y < 10.0:
 		return
-	# 10 biyom için göz yormayan, düşük kontrastlı özgün ortam parıltısı ve tapınak silueti
+	# 10 biyom (LevelGenerator.BIOME_NAMES sırasıyla birebir eşli)
 	const BIOME_TINTS: Array = [
-		Color("#2FA87A"), # 1 Zümrüt Orman
-		Color("#E59A38"), # 2 Altın Çöl
-		Color("#4FA8E8"), # 3 Buzul Zirve
-		Color("#D95B66"), # 4 Yakut Kanyon
-		Color("#9B6BF2"), # 5 Göksel Ametist
-		Color("#3AB5B0"), # 6 Mercan Lagün
-		Color("#C98A42"), # 7 Antik Kehribar
-		Color("#5E83E8"), # 8 Safir Gökada
-		Color("#E07352"), # 9 Volkanik Ocak
-		Color("#F2C94C")  # 10 Ebedi Tapınak
+		Color("#2FA87A"), # 0 Zümrüt
+		Color("#E59A38"), # 1 Kehribar
+		Color("#4FA8E8"), # 2 Buzul
+		Color("#3AB5B0"), # 3 Koridor
+		Color("#9B6BF2"), # 4 Ametist
+		Color("#D95B66"), # 5 Yakut
+		Color("#5E83E8"), # 6 Safir
+		Color("#94A3B8"), # 7 Obsidyen
+		Color("#C98A42"), # 8 Dikilitaş
+		Color("#F2C94C")  # 9 Ebedi
 	]
 	var accent: Color = ThemeManager.get_color("accent_secondary")
+	var bi: int = 0
 	if GameState.active_mode == GameState.PlayMode.CAMPAIGN:
-		var bi: int = clampi(int((maxi(1, GameState.selected_stage) - 1) / 20), 0, BIOME_TINTS.size() - 1)
+		bi = clampi(int((maxi(1, GameState.selected_stage) - 1) / 20), 0, BIOME_TINTS.size() - 1)
 		accent = BIOME_TINTS[bi]
+	elif GameState.active_mode == GameState.PlayMode.MODE_SPECIAL_ENDLESS:
+		bi = 4 # Ametist
+	elif GameState.active_mode == GameState.PlayMode.DAILY_MOSAIC:
+		bi = 6 # Safir
 	var is_light: bool = ThemeManager.is_light_theme()
 	var glow_a: float = 0.08 if is_light else 0.11
 	# Yumuşak üst atmosfer halesi
 	var top_c := Vector2(sz.x * 0.5, sz.y * 0.12)
 	_biome_bg.draw_circle(top_c, sz.x * 0.62, Color(accent.r, accent.g, accent.b, glow_a * 0.55))
 	_biome_bg.draw_circle(top_c, sz.x * 0.36, Color(accent.r, accent.g, accent.b, glow_a))
-	# İnce alt ufuk silueti (oyun tahtasını boğmaz)
-	var sil_a: float = 0.05 if is_light else 0.07
+	# 10 biyoma özgü ince alt ufuk silueti (oyun tahtasını boğmadan atmosfer ayrımı verir)
+	var sil_a: float = 0.055 if is_light else 0.08
 	var sil_col := Color(accent.r, accent.g, accent.b, sil_a)
 	var base_y: float = sz.y
-	var hills := PackedVector2Array([
-		Vector2(0.0, base_y),
-		Vector2(0.0, base_y - 110.0),
-		Vector2(sz.x * 0.22, base_y - 165.0),
-		Vector2(sz.x * 0.48, base_y - 125.0),
-		Vector2(sz.x * 0.76, base_y - 175.0),
-		Vector2(sz.x, base_y - 115.0),
-		Vector2(sz.x, base_y)
-	])
+	var hills: PackedVector2Array
+	match bi:
+		0: # Zümrüt — yumuşak tepeler + tapınak basamağı
+			hills = PackedVector2Array([
+				Vector2(0.0, base_y), Vector2(0.0, base_y - 110.0),
+				Vector2(sz.x * 0.22, base_y - 165.0), Vector2(sz.x * 0.42, base_y - 130.0),
+				Vector2(sz.x * 0.44, base_y - 162.0), Vector2(sz.x * 0.56, base_y - 162.0),
+				Vector2(sz.x * 0.58, base_y - 130.0), Vector2(sz.x * 0.80, base_y - 170.0),
+				Vector2(sz.x, base_y - 115.0), Vector2(sz.x, base_y)
+			])
+		1: # Kehribar — üçlü piramit silueti
+			hills = PackedVector2Array([
+				Vector2(0.0, base_y), Vector2(0.0, base_y - 95.0),
+				Vector2(sz.x * 0.20, base_y - 185.0), Vector2(sz.x * 0.38, base_y - 105.0),
+				Vector2(sz.x * 0.55, base_y - 210.0), Vector2(sz.x * 0.74, base_y - 105.0),
+				Vector2(sz.x * 0.88, base_y - 165.0), Vector2(sz.x, base_y - 110.0), Vector2(sz.x, base_y)
+			])
+		2: # Buzul — keskin kristal dağ dişleri
+			hills = PackedVector2Array([
+				Vector2(0.0, base_y), Vector2(0.0, base_y - 130.0),
+				Vector2(sz.x * 0.14, base_y - 205.0), Vector2(sz.x * 0.28, base_y - 135.0),
+				Vector2(sz.x * 0.46, base_y - 220.0), Vector2(sz.x * 0.62, base_y - 140.0),
+				Vector2(sz.x * 0.78, base_y - 198.0), Vector2(sz.x * 0.92, base_y - 130.0),
+				Vector2(sz.x, base_y - 155.0), Vector2(sz.x, base_y)
+			])
+		3: # Koridor — düz tepeli tapınak koridor kemerleri
+			hills = PackedVector2Array([
+				Vector2(0.0, base_y), Vector2(0.0, base_y - 175.0),
+				Vector2(sz.x * 0.24, base_y - 175.0), Vector2(sz.x * 0.30, base_y - 110.0),
+				Vector2(sz.x * 0.42, base_y - 110.0), Vector2(sz.x * 0.48, base_y - 160.0),
+				Vector2(sz.x * 0.68, base_y - 160.0), Vector2(sz.x * 0.74, base_y - 115.0),
+				Vector2(sz.x * 0.84, base_y - 185.0), Vector2(sz.x, base_y - 185.0), Vector2(sz.x, base_y)
+			])
+		4: # Ametist — antik kubbeler + üst yıldız halkası
+			_biome_bg.draw_arc(top_c, sz.x * 0.46, 0.0, TAU, 48, Color(accent.r, accent.g, accent.b, glow_a * 0.9), 2.0, true)
+			hills = PackedVector2Array([
+				Vector2(0.0, base_y), Vector2(0.0, base_y - 115.0),
+				Vector2(sz.x * 0.18, base_y - 155.0), Vector2(sz.x * 0.36, base_y - 120.0),
+				Vector2(sz.x * 0.50, base_y - 190.0), Vector2(sz.x * 0.64, base_y - 120.0),
+				Vector2(sz.x * 0.82, base_y - 155.0), Vector2(sz.x, base_y - 115.0), Vector2(sz.x, base_y)
+			])
+		5: # Yakut — iki omuzlu yakut krater konisi
+			hills = PackedVector2Array([
+				Vector2(0.0, base_y), Vector2(0.0, base_y - 115.0),
+				Vector2(sz.x * 0.28, base_y - 198.0), Vector2(sz.x * 0.42, base_y - 198.0),
+				Vector2(sz.x * 0.50, base_y - 155.0), Vector2(sz.x * 0.58, base_y - 198.0),
+				Vector2(sz.x * 0.72, base_y - 198.0), Vector2(sz.x, base_y - 115.0), Vector2(sz.x, base_y)
+			])
+		6: # Safir — çift yörünge halkası + gözlemevi ufku
+			_biome_bg.draw_arc(top_c, sz.x * 0.30, 0.0, TAU, 40, Color(accent.r, accent.g, accent.b, glow_a), 2.0, true)
+			_biome_bg.draw_arc(top_c, sz.x * 0.54, 0.0, TAU, 48, Color(accent.r, accent.g, accent.b, glow_a * 0.65), 1.5, true)
+			hills = PackedVector2Array([
+				Vector2(0.0, base_y), Vector2(0.0, base_y - 105.0),
+				Vector2(sz.x * 0.32, base_y - 150.0), Vector2(sz.x * 0.50, base_y - 175.0),
+				Vector2(sz.x * 0.68, base_y - 150.0), Vector2(sz.x, base_y - 105.0), Vector2(sz.x, base_y)
+			])
+		7: # Obsidyen — keskin bazalt kuleleri
+			hills = PackedVector2Array([
+				Vector2(0.0, base_y), Vector2(0.0, base_y - 125.0),
+				Vector2(sz.x * 0.16, base_y - 192.0), Vector2(sz.x * 0.24, base_y - 192.0),
+				Vector2(sz.x * 0.30, base_y - 122.0), Vector2(sz.x * 0.46, base_y - 208.0),
+				Vector2(sz.x * 0.54, base_y - 208.0), Vector2(sz.x * 0.70, base_y - 122.0),
+				Vector2(sz.x * 0.80, base_y - 184.0), Vector2(sz.x, base_y - 122.0), Vector2(sz.x, base_y)
+			])
+		8: # Dikilitaş — ikiz dikilitaş ve sütun dizisi
+			hills = PackedVector2Array([
+				Vector2(0.0, base_y), Vector2(0.0, base_y - 120.0),
+				Vector2(sz.x * 0.12, base_y - 120.0), Vector2(sz.x * 0.14, base_y - 195.0),
+				Vector2(sz.x * 0.22, base_y - 195.0), Vector2(sz.x * 0.24, base_y - 120.0),
+				Vector2(sz.x * 0.76, base_y - 120.0), Vector2(sz.x * 0.78, base_y - 195.0),
+				Vector2(sz.x * 0.86, base_y - 195.0), Vector2(sz.x * 0.88, base_y - 120.0),
+				Vector2(sz.x, base_y - 120.0), Vector2(sz.x, base_y)
+			])
+		_: # Ebedi — taçlı simetrik zirve + kutsal hale
+			_biome_bg.draw_arc(top_c, sz.x * 0.40, 0.0, TAU, 48, Color(accent.r, accent.g, accent.b, glow_a * 1.1), 2.5, true)
+			hills = PackedVector2Array([
+				Vector2(0.0, base_y), Vector2(0.0, base_y - 125.0),
+				Vector2(sz.x * 0.20, base_y - 175.0), Vector2(sz.x * 0.36, base_y - 145.0),
+				Vector2(sz.x * 0.50, base_y - 215.0), Vector2(sz.x * 0.64, base_y - 145.0),
+				Vector2(sz.x * 0.80, base_y - 175.0), Vector2(sz.x, base_y - 125.0), Vector2(sz.x, base_y)
+			])
 	_biome_bg.draw_colored_polygon(hills, sil_col)
+	# Biyoma özgü düşük opaklıklı ortam moteleri / yıldız parıltıları (sıfır ek kare maliyeti)
+	var mote_a: float = 0.14 if is_light else 0.18
+	for mi in range(8):
+		var seed_f: float = float(bi * 17 + mi * 31 + 7)
+		var mx: float = fmod(absf(sin(seed_f * 12.9898) * 43758.5453), 1.0) * sz.x
+		var my: float = (0.04 + fmod(absf(sin(seed_f * 78.233) * 19341.123), 0.24)) * sz.y
+		var mr: float = 2.0 + float(mi % 3) * 1.4
+		_biome_bg.draw_circle(Vector2(mx, my), mr * 2.2, Color(accent.r, accent.g, accent.b, mote_a * 0.35))
+		_biome_bg.draw_circle(Vector2(mx, my), mr, Color(accent.r, accent.g, accent.b, mote_a))
 
 
 func _build_layout() -> void:
@@ -278,44 +368,64 @@ func _build_layout() -> void:
 	add_child(_biome_bg)
 	move_child(_biome_bg, 1)
 
+	# Huzurlu ortam: çok yavaş süzülen düşük opaklıklı ışık tozları (Az Hareket modunda kapalı)
+	if DisplayServer.get_name() != "headless":
+		var motes := CPUParticles2D.new()
+		motes.position = Vector2(360, 640)
+		motes.emission_shape = CPUParticles2D.EMISSION_SHAPE_RECTANGLE
+		motes.emission_rect_extents = Vector2(360, 640)
+		motes.amount = 12
+		motes.lifetime = 7.5
+		motes.gravity = Vector2(0, -7)
+		motes.initial_velocity_min = 2.0
+		motes.initial_velocity_max = 8.0
+		motes.scale_amount_min = 2.0
+		motes.scale_amount_max = 4.2
+		motes.color = Color(0.99, 0.92, 0.70, 0.13)
+		motes.emitting = not ThemeManager.reduced_motion
+		motes.visible = not ThemeManager.reduced_motion
+		_ambient_motes = motes
+		add_child(motes)
+		move_child(motes, 2)
+
 	var root_vbox: VBoxContainer = $SafeMargin/RootVBox
-	root_vbox.add_theme_constant_override("separation", 6)
+	root_vbox.add_theme_constant_override("separation", 10)
 
 	# =========================================================================
-	# 1) ÜST HUD (%15–18 yükseklik) — Block Blast sadeliği:
-	#    Sol üst: Taç/Kupa + En Yüksek Skor | Sağ üst: Tek Ayarlar (⚙) | Orta: Büyük Skor
+	# 1) HUZURLU ÜST HUD — gözü yormayan şeffaf rozetler, yüzen sade skor
 	# =========================================================================
 	var hud_zone := VBoxContainer.new()
 	hud_zone.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	hud_zone.size_flags_stretch_ratio = 0.16
+	hud_zone.size_flags_stretch_ratio = 0.13
 	hud_zone.alignment = BoxContainer.ALIGNMENT_CENTER
 	hud_zone.add_theme_constant_override("separation", 4)
 
 	var top_bar := HBoxContainer.new()
 	top_bar.add_theme_constant_override("separation", 10)
 
-	# Sol üst: En Yüksek Skor (kupa ikonu + skor; etiketsiz taç/joker butonu kaldırıldı, 4 joker altta etiketli)
+	# Sol üst: Yumuşak yarı saydam En Yüksek Skor rozeti (bağıran kalın 3D çerçeve yok)
 	_joker_toggle_btn = null
 	var best_panel := PanelContainer.new()
 	best_panel.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	var bsb := StyleBoxFlat.new()
-	bsb.bg_color = ThemeManager.variant_bg("amber_solid", ThemeManager.get_color("card_bg"))
-	bsb.set_corner_radius_all(22)
-	bsb.border_color = bsb.bg_color.darkened(0.16)
-	bsb.border_width_bottom = 5
+	var is_lt: bool = ThemeManager.is_light_theme()
+	bsb.bg_color = Color(0.28, 0.22, 0.16, 0.08) if is_lt else Color(1.0, 1.0, 1.0, 0.07)
+	bsb.set_corner_radius_all(20)
 	bsb.content_margin_left = 12
 	bsb.content_margin_right = 14
 	bsb.content_margin_top = 6
-	bsb.content_margin_bottom = 8
+	bsb.content_margin_bottom = 6
 	bsb.anti_aliasing = true
 	best_panel.add_theme_stylebox_override("panel", bsb)
 	var best_pill := HBoxContainer.new()
 	best_pill.add_theme_constant_override("separation", 6)
-	var best_txt_col: Color = ThemeManager.get_theme_data().get("variants", {}).get("amber_solid", [0, 0, ThemeManager.get_color("gold_light")])[2]
-	best_pill.add_child(ThemeManager.make_icon("trophy", 24, best_txt_col))
-	_best_val_lbl = ThemeManager.make_label("0", 22, best_txt_col)
+	var best_ic_col: Color = Color("#D97706") if is_lt else Color("#FCD34D")
+	var best_txt_col: Color = ThemeManager.get_color("text_main")
+	best_pill.add_child(ThemeManager.make_icon("trophy", 21, best_ic_col))
+	_best_val_lbl = ThemeManager.make_label("0", 20, best_txt_col)
 	best_pill.add_child(_best_val_lbl)
 	best_panel.add_child(best_pill)
+	_best_panel = best_panel
 	top_bar.add_child(best_panel)
 
 	# Orta üst: Macera/Günlük modlarda sade başlık + hedef/engel özeti (Sonsuz'da boş/temiz)
@@ -325,32 +435,57 @@ func _build_layout() -> void:
 	_goal_pill.add_theme_constant_override("separation", 8)
 	_title_lbl = ThemeManager.make_label("", 22, "text_dim", true)
 	_goal_pill.add_child(_title_lbl)
+
+	# Rekor Bölgesi rozeti: top_bar ortasında yer alır -> tahtayı 0 px kaydırır, Fever/Kombo ile asla çakışmaz
+	_record_banner = PanelContainer.new()
+	_record_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_record_banner.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_record_banner.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var rb_sb := StyleBoxFlat.new()
+	rb_sb.bg_color = Color(0.21, 0.14, 0.03, 0.94)
+	rb_sb.border_color = Color("#F59E0B")
+	rb_sb.set_border_width_all(2)
+	rb_sb.set_corner_radius_all(14)
+	rb_sb.content_margin_left = 10
+	rb_sb.content_margin_right = 10
+	rb_sb.content_margin_top = 4
+	rb_sb.content_margin_bottom = 4
+	_record_banner.add_theme_stylebox_override("panel", rb_sb)
+	var rb_hb := HBoxContainer.new()
+	rb_hb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	rb_hb.add_theme_constant_override("separation", 6)
+	var rb_ic := ThemeManager.make_icon("flame", 18, Color("#FCD34D"))
+	rb_ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	rb_hb.add_child(rb_ic)
+	_record_banner_lbl = ThemeManager.make_label("", 15, Color("#FEF08A"))
+	_record_banner_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_record_banner_lbl.clip_text = true
+	_record_banner_lbl.custom_minimum_size = Vector2(0, 22)
+	rb_hb.add_child(_record_banner_lbl)
+	_record_banner.add_child(rb_hb)
+	_record_banner.visible = false
+	_goal_pill.add_child(_record_banner)
 	top_bar.add_child(_goal_pill)
 
-	# Sağ üst: Tek Ayarlar (Dişli SVG) butonu
-	var settings_btn := ThemeManager.make_button("", 24, "purple", 26, "settings")
-	settings_btn.custom_minimum_size = Vector2(58, 56)
+	# Sağ üst: Sakin, yumuşak Ayarlar (Dişli SVG) butonu
+	var settings_btn := ThemeManager.make_button("", 22, "stone", 24, "settings")
+	settings_btn.custom_minimum_size = Vector2(52, 50)
+	settings_btn.modulate.a = 0.86
 	settings_btn.pressed.connect(toggle_pause)
 	top_bar.add_child(settings_btn)
 	hud_zone.add_child(top_bar)
 
-	# Orta: Büyük ve net anlık skor
+	# Orta: Yüzen, sakin ve ferah anlık skor (ağır kırmızı kapsül yerine temiz tipografi)
 	var score_holder := Control.new()
-	score_holder.custom_minimum_size = Vector2(0, 86)
-	_score_val_lbl = ThemeManager.make_title("0", 58, Color("#FFFFFF"), true)
+	score_holder.custom_minimum_size = Vector2(0, 74)
+	var score_col: Color = ThemeManager.get_color("text_main") if ThemeManager.is_light_theme() else Color("#FFFDF7")
+	_score_val_lbl = ThemeManager.make_title("0", 60, score_col, true)
 	_score_val_lbl.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_score_val_lbl.offset_bottom = -6
 	_score_val_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	var score_pill_col: Color = ThemeManager.variant_bg("danger", Color("#F0857A"))
-	_score_val_lbl.add_theme_color_override("font_outline_color", score_pill_col.darkened(0.45))
-	_score_val_lbl.add_theme_constant_override("outline_size", 10)
-	score_holder.draw.connect(func() -> void:
-		var f: Font = ThemeManager.font_display if ThemeManager.font_display != null else ThemeDB.fallback_font
-		var tw: float = f.get_string_size(_score_val_lbl.text, HORIZONTAL_ALIGNMENT_LEFT, -1, 58).x
-		var pw: float = clampf(tw + 90.0, 200.0, score_holder.size.x)
-		ClayArt.puffy(score_holder, Rect2(Vector2((score_holder.size.x - pw) * 0.5, 4), Vector2(pw, 72)), score_pill_col, 36.0, 8.0)
-	)
-	_score_val_lbl.resized.connect(score_holder.queue_redraw)
+	var soft_shadow: Color = Color(0.24, 0.18, 0.14, 0.20) if ThemeManager.is_light_theme() else Color(0.0, 0.0, 0.0, 0.45)
+	_score_val_lbl.add_theme_color_override("font_shadow_color", soft_shadow)
+	_score_val_lbl.add_theme_constant_override("shadow_offset_y", 3)
+	_score_val_lbl.add_theme_constant_override("outline_size", 0)
 	score_holder.add_child(_score_val_lbl)
 	hud_zone.add_child(score_holder)
 	_score_holder = score_holder
@@ -373,13 +508,19 @@ func _build_layout() -> void:
 	_progress_bar_canvas.draw.connect(_draw_goal_progress_bar)
 	hud_zone.add_child(_progress_bar_canvas)
 
-	# Canlı Combo Grace Satırı (sadece kombo aktifken görünür)
+	# Canlı Combo Grace + FEVER tek kompakt satırda: tahta asla kaymaz ve ~28 px dikey alan kazanılır
+	var combo_fever_strip := HBoxContainer.new()
+	combo_fever_strip.add_theme_constant_override("separation", 12)
+	combo_fever_strip.custom_minimum_size = Vector2(0, 22)
+
 	_combo_grace_row = HBoxContainer.new()
-	_combo_grace_row.add_theme_constant_override("separation", 8)
+	_combo_grace_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_combo_grace_row.size_flags_stretch_ratio = 1.35
+	_combo_grace_row.add_theme_constant_override("separation", 6)
 	# Grup 14: satır gizlenmez, saydamlaşır: yeri hep ayrılı kalır, kombo/fever gelince tahta kaymaz
 	_combo_grace_row.modulate.a = 0.0
 
-	_combo_hud_label = ThemeManager.make_title("", 18, "gold_light", false)
+	_combo_hud_label = ThemeManager.make_title("", 16, "gold_light", false)
 	_combo_grace_row.add_child(_combo_hud_label)
 
 	_combo_grace_bar = ProgressBar.new()
@@ -389,7 +530,7 @@ func _build_layout() -> void:
 	_combo_grace_bar.show_percentage = false
 	_combo_grace_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_combo_grace_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_combo_grace_bar.custom_minimum_size = Vector2(0, 8)
+	_combo_grace_bar.custom_minimum_size = Vector2(44, 8)
 	var bg_sb := StyleBoxFlat.new()
 	bg_sb.bg_color = ThemeManager.get_color("card_dark")
 	bg_sb.set_corner_radius_all(4)
@@ -399,11 +540,13 @@ func _build_layout() -> void:
 	_combo_grace_bar.add_theme_stylebox_override("background", bg_sb)
 	_combo_grace_bar.add_theme_stylebox_override("fill", fill_sb)
 	_combo_grace_row.add_child(_combo_grace_bar)
-	hud_zone.add_child(_combo_grace_row)
+	combo_fever_strip.add_child(_combo_grace_row)
 
-	# FEVER / ATEŞ MODU Enerji Çubuğu (dolunca 5 hamle 2x puan + zincirleme blok patlatma!)
+	# FEVER / ATEŞ MODU Enerji Çubuğu (sağ yarıda, dolunca 5 hamle 2x puan + zincirleme blok patlatma!)
 	_fever_row = HBoxContainer.new()
-	_fever_row.add_theme_constant_override("separation", 8)
+	_fever_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_fever_row.size_flags_stretch_ratio = 1.0
+	_fever_row.add_theme_constant_override("separation", 6)
 	_fever_row.modulate.a = 0.0
 	_fever_lbl = ThemeManager.make_label("FEVER", 14, Color("#F59E0B"))
 	_fever_row.add_child(_fever_lbl)
@@ -414,43 +557,20 @@ func _build_layout() -> void:
 	_fever_bar.show_percentage = false
 	_fever_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_fever_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_fever_bar.custom_minimum_size = Vector2(0, 9)
+	_fever_bar.custom_minimum_size = Vector2(44, 8)
 	var f_bg := StyleBoxFlat.new()
 	f_bg.bg_color = ThemeManager.get_color("card_dark")
-	f_bg.set_corner_radius_all(5)
+	f_bg.set_corner_radius_all(4)
 	var f_fill := StyleBoxFlat.new()
 	f_fill.bg_color = Color("#F97316")
-	f_fill.set_corner_radius_all(5)
+	f_fill.set_corner_radius_all(4)
 	_fever_bar.add_theme_stylebox_override("background", f_bg)
 	_fever_bar.add_theme_stylebox_override("fill", f_fill)
 	_fever_row.add_child(_fever_bar)
-	hud_zone.add_child(_fever_row)
+	combo_fever_strip.add_child(_fever_row)
+	hud_zone.add_child(combo_fever_strip)
 
 	root_vbox.add_child(hud_zone)
-
-	# Opsiyonel şeritler (sadece gerektiğinde görünür, yer kaplamaz)
-	_record_banner = PanelContainer.new()
-	var rb_sb := StyleBoxFlat.new()
-	rb_sb.bg_color = Color("#362508")
-	rb_sb.border_color = Color("#F59E0B")
-	rb_sb.set_border_width_all(2)
-	rb_sb.set_corner_radius_all(12)
-	rb_sb.content_margin_left = 12
-	rb_sb.content_margin_right = 12
-	rb_sb.content_margin_top = 4
-	rb_sb.content_margin_bottom = 4
-	_record_banner.add_theme_stylebox_override("panel", rb_sb)
-	var rb_hb := HBoxContainer.new()
-	rb_hb.add_theme_constant_override("separation", 8)
-	rb_hb.add_child(ThemeManager.make_icon("flame", 20, Color("#FCD34D")))
-	var rb_title := ThemeManager.make_label("REKOR BÖLGESİ", 17, Color("#FEF08A"))
-	rb_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	rb_hb.add_child(rb_title)
-	_record_banner_lbl = ThemeManager.make_label("", 16, Color("#FCD34D"))
-	rb_hb.add_child(_record_banner_lbl)
-	_record_banner.add_child(rb_hb)
-	_record_banner.visible = false
-	root_vbox.add_child(_record_banner)
 
 	_tutorial_banner = PanelContainer.new()
 	var tb_sb := StyleBoxFlat.new()
@@ -487,63 +607,32 @@ func _build_layout() -> void:
 	root_vbox.add_child(_tutorial_banner)
 
 	# =========================================================================
-	# 2) 8x8 OYUN TAHTASI (%50–55 yükseklik, %92–94 genişlik, 1:1 kare)
+	# 2) 8x8 OYUN TAHTASI — ekranın ana kahramanı, ferah ve nefes alan yerleşim
 	# =========================================================================
 	grid_board = GridBoard.new()
 	grid_board.name = "GridBoard"
 	grid_board.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	grid_board.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	grid_board.size_flags_stretch_ratio = 0.54
-	grid_board.custom_minimum_size = Vector2(0, 360)
+	grid_board.size_flags_stretch_ratio = 0.61
+	grid_board.custom_minimum_size = Vector2(0, 400)
 	grid_board.booster_executed.connect(_on_board_booster_executed)
 	grid_board.combo_changed.connect(_on_combo_changed)
 	grid_board.fever_changed.connect(_on_fever_changed)
 	root_vbox.add_child(grid_board)
 
 	# =========================================================================
-	# 3) PARÇA TEPSİSİ (%20–22 yükseklik) — sade, geniş alan
+	# 3) PARÇA TEPSİSİ — tahtanın hemen altında engelsiz, tertemiz alan;
+	#    sakin Joker şeridi tepsinin ALTINDA (tahta-tepsi arasında sıfır kalabalık!)
 	# =========================================================================
 	var tray_zone := VBoxContainer.new()
 	tray_zone.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	tray_zone.size_flags_stretch_ratio = 0.21
-	tray_zone.add_theme_constant_override("separation", 6)
-
-	# Tek el başparmak erişimi: tepsi üstünde düz ikon + altında kısa etiketli 4'lü Joker şeridi
-	_quick_booster_btns.clear()
-	var quick_boost_hb := HBoxContainer.new()
-	quick_boost_hb.add_theme_constant_override("separation", 8)
-	quick_boost_hb.alignment = BoxContainer.ALIGNMENT_CENTER
-	for qb in [["hammer", "hammer", "emerald", "ÇEKİÇ"], ["rotate", "rotate", "purple", "DÖNDÜR"], ["refresh", "refresh", "amber_solid", "YENİLE"], ["bomb", "bomb", "danger", "BOMBA"]]:
-		var qb_id: String = str(qb[0])
-		var qb_col := VBoxContainer.new()
-		qb_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		qb_col.add_theme_constant_override("separation", 3)
-		var qbtn := ThemeManager.make_button("x0", 20, str(qb[2]), 16, str(qb[1]))
-		qbtn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		qbtn.custom_minimum_size = Vector2(0, 56)
-		qbtn.pressed.connect(func() -> void: _on_booster_pressed(qb_id))
-		_quick_booster_btns[qb_id] = qbtn
-		qb_col.add_child(qbtn)
-		var qlbl := ThemeManager.make_label(str(qb[3]), 16, "text_main", true)
-		qlbl.clip_text = true
-		qb_col.add_child(qlbl)
-		quick_boost_hb.add_child(qb_col)
-	var qb_panel := PanelContainer.new()
-	var qb_sb := StyleBoxFlat.new()
-	qb_sb.bg_color = Color(0.30, 0.20, 0.12, 0.13)
-	qb_sb.set_corner_radius_all(16)
-	qb_sb.content_margin_left = 10
-	qb_sb.content_margin_right = 10
-	qb_sb.content_margin_top = 6
-	qb_sb.content_margin_bottom = 4
-	qb_panel.add_theme_stylebox_override("panel", qb_sb)
-	qb_panel.add_child(quick_boost_hb)
-	tray_zone.add_child(qb_panel)
+	tray_zone.add_theme_constant_override("separation", 8)
 
 	piece_tray = PieceTray.new()
 	piece_tray.name = "PieceTray"
 	piece_tray.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	piece_tray.custom_minimum_size = Vector2(0, 148)
+	piece_tray.custom_minimum_size = Vector2(0, 146)
 	piece_tray.z_index = 15
 	piece_tray.piece_placed_from_tray.connect(_on_piece_placed)
 	piece_tray.turn_finished.connect(_on_turn_finished)
@@ -552,78 +641,43 @@ func _build_layout() -> void:
 	piece_tray.symmetric_rotate_rejected.connect(_on_symmetric_rotate_rejected)
 	tray_zone.add_child(piece_tray)
 
+	# Sakin, tek tonlu ve fısıltı gibi 4'lü Joker şeridi (tepsinin altında, 48dp rahat dokunma)
+	_quick_booster_btns.clear()
+	var quick_boost_hb := HBoxContainer.new()
+	quick_boost_hb.add_theme_constant_override("separation", 10)
+	quick_boost_hb.alignment = BoxContainer.ALIGNMENT_CENTER
+	for qb in [["hammer", "hammer", "ÇEKİÇ"], ["rotate", "rotate", "DÖNDÜR"], ["refresh", "refresh", "YENİLE"], ["bomb", "bomb", "BOMBA"]]:
+		var qb_id: String = str(qb[0])
+		var qb_col := VBoxContainer.new()
+		qb_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		qb_col.add_theme_constant_override("separation", 2)
+		var qbtn := ThemeManager.make_button("x0", 16, "stone", 18, str(qb[1]))
+		qbtn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		qbtn.custom_minimum_size = Vector2(0, 44)
+		qbtn.pressed.connect(func() -> void: _on_booster_pressed(qb_id))
+		_quick_booster_btns[qb_id] = qbtn
+		qb_col.add_child(qbtn)
+		var qlbl := ThemeManager.make_label(str(qb[2]), 11, "text_dim", true)
+		qlbl.modulate.a = 0.65
+		qlbl.clip_text = true
+		qb_col.add_child(qlbl)
+		quick_boost_hb.add_child(qb_col)
+	tray_zone.add_child(quick_boost_hb)
+
 	root_vbox.add_child(tray_zone)
 
-	# Sol üst Joker tuşunun altından açılan yüzen Joker kartları çekmecesi
-	_joker_backdrop = ColorRect.new()
-	_joker_backdrop.color = Color(0.0, 0.0, 0.0, 0.28)
-	_joker_backdrop.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_joker_backdrop.z_index = 28
-	_joker_backdrop.visible = false
-	_joker_backdrop.gui_input.connect(func(ev: InputEvent) -> void:
-		if ev is InputEventMouseButton and ev.pressed:
-			_set_joker_drawer_open(false)
-	)
-	add_child(_joker_backdrop)
-
-	_joker_dropdown = ThemeManager.make_card_panel(true, 14, 14)
-	_joker_dropdown.custom_minimum_size = Vector2(262, 0)
-	_joker_dropdown.z_index = 29
-	_joker_dropdown.visible = false
-	_joker_cards_vb = VBoxContainer.new()
-	_joker_cards_vb.add_theme_constant_override("separation", 10)
-
-	_btn_hammer = ThemeManager.make_button("ÇEKİÇ  x0", 20, "stone", 14, "hammer")
-	_btn_hammer.custom_minimum_size = Vector2(0, 62)
-	_btn_hammer.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	_btn_hammer.pressed.connect(func() -> void:
-		_set_joker_drawer_open(false)
-		_on_booster_pressed("hammer")
-	)
-	_joker_cards_vb.add_child(_btn_hammer)
-
-	_btn_rotate = ThemeManager.make_button("DÖNDÜR  x0", 20, "stone", 14, "rotate")
-	_btn_rotate.custom_minimum_size = Vector2(0, 62)
-	_btn_rotate.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	_btn_rotate.pressed.connect(func() -> void:
-		_set_joker_drawer_open(false)
-		_on_booster_pressed("rotate")
-	)
-	_joker_cards_vb.add_child(_btn_rotate)
-
-	_btn_refresh = ThemeManager.make_button("YENİLE  x0", 20, "stone", 14, "refresh")
-	_btn_refresh.custom_minimum_size = Vector2(0, 62)
-	_btn_refresh.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	_btn_refresh.pressed.connect(func() -> void:
-		_set_joker_drawer_open(false)
-		_on_booster_pressed("refresh")
-	)
-	_joker_cards_vb.add_child(_btn_refresh)
-
-	_btn_bomb = ThemeManager.make_button("BOMBA  x0", 20, "stone", 14, "bomb")
-	_btn_bomb.custom_minimum_size = Vector2(0, 62)
-	_btn_bomb.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	_btn_bomb.pressed.connect(func() -> void:
-		_set_joker_drawer_open(false)
-		_on_booster_pressed("bomb")
-	)
-	_joker_cards_vb.add_child(_btn_bomb)
-
-	_joker_dropdown.add_child(_joker_cards_vb)
-	add_child(_joker_dropdown)
-
 	# =========================================================================
-	# 4) BANNER REKLAM ALANI (%8–10 yükseklik — en alt güvenli alanda)
+	# 4) SAKİN NO ADS ÇUBUĞU (NO ADS/VIP alındığında tamamen gizlenir ve yer kaplamaz)
 	# =========================================================================
 	var ad_zone := CenterContainer.new()
 	ad_zone.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	ad_zone.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	ad_zone.size_flags_stretch_ratio = 0.09
-	ad_zone.custom_minimum_size = Vector2(0, 56)
+	ad_zone.custom_minimum_size = Vector2(0, 40)
+	ad_zone.visible = not GameState.no_ads
+	_ad_zone = ad_zone
 
-	_ad_banner_btn = ThemeManager.make_button("REKLAM  ·  NO ADS", 16, "stone", 10, "noads")
-	_ad_banner_btn.custom_minimum_size = Vector2(320, 48)
-	_ad_banner_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_ad_banner_btn = ThemeManager.make_button("REKLAM  ·  NO ADS", 14, "stone", 14, "noads")
+	_ad_banner_btn.custom_minimum_size = Vector2(260, 38)
+	_ad_banner_btn.modulate.a = 0.68
 	_ad_banner_btn.visible = not GameState.no_ads
 	_ad_banner_btn.pressed.connect(_open_shop_overlay)
 	ad_zone.add_child(_ad_banner_btn)
@@ -709,6 +763,7 @@ func _start_configured_level(clear_save: bool = true) -> void:
 	is_paused = false
 	if grid_board != null and is_instance_valid(grid_board):
 		grid_board.modulate = Color.WHITE
+		grid_board.reset_game_over_curtain()
 	if piece_tray != null and is_instance_valid(piece_tray):
 		piece_tray.modulate = Color.WHITE
 	_revive_used = false
@@ -754,6 +809,10 @@ func _start_configured_level(clear_save: bool = true) -> void:
 	target_gems = int(level_config.get("target_gems", 0))
 
 	_title_lbl.text = str(level_config.get("title", "RELICGRID"))
+	if bool(level_config.get("boss", false)):
+		var b_pat: String = str(level_config.get("boss_pattern", ""))
+		if b_pat != "":
+			show_status(ThemeManager.localize("PATRON") + " · " + ThemeManager.localize(b_pat), Color("#F59E0B"))
 	_score_val_lbl.text = "0"
 	if _score_holder != null:
 		_score_holder.queue_redraw()
@@ -1039,14 +1098,20 @@ func show_combo_popup(msg: String, col: Color = Color("#FDE68A")) -> void:
 		_combo_tween.tween_interval(0.70)
 		_combo_tween.tween_property(_combo_label, "modulate:a", 0.0, 0.25)
 		return
-	_combo_label.scale = Vector2(0.55, 0.55)
-	if msg.find("×") != -1 or msg.find("x") != -1 or msg.find("★") != -1:
+	_combo_label.scale = Vector2(0.50, 0.50)
+	var is_big_popup: bool = msg.find("×") != -1 or msg.find("x") != -1 or msg.find("★") != -1
+	if is_big_popup:
 		var c_pos: Vector2 = _combo_label.global_position + _combo_label.size * 0.5
 		JuicyEffectsManager.spawn_starburst(c_pos, col)
+	_combo_tilt_sign = -_combo_tilt_sign
+	_combo_label.rotation_degrees = _combo_tilt_sign * (4.0 if is_big_popup else 2.0)
+	var peak_sc: float = 1.18 if is_big_popup else 1.10
 	_combo_tween = create_tween()
-	_combo_tween.tween_property(_combo_label, "scale", Vector2(1.10, 1.10), 0.13).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	_combo_tween.tween_property(_combo_label, "scale", Vector2.ONE, 0.10).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-	_combo_tween.tween_interval(0.48)
+	_combo_tween.set_parallel(true)
+	_combo_tween.tween_property(_combo_label, "scale", Vector2(peak_sc, peak_sc), 0.13).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	_combo_tween.tween_property(_combo_label, "rotation_degrees", 0.0, 0.22).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	_combo_tween.chain().tween_property(_combo_label, "scale", Vector2.ONE, 0.10).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	_combo_tween.tween_interval(0.50)
 	_combo_tween.tween_property(_combo_label, "modulate:a", 0.0, 0.28)
 
 
@@ -1099,7 +1164,7 @@ func _on_combo_changed(combo_streak: int, remaining_grace: int, max_grace: int) 
 		return
 	_combo_grace_row.modulate.a = 1.0
 	if grid_board != null and grid_board.combo_paused:
-		_combo_hud_label.text = ThemeManager.localize("KOMBO x%d DURAKLADI · İLK TAŞLA TEMİZLE!") % combo_streak
+		_combo_hud_label.text = ThemeManager.localize("KOMBO x%d · KURTAR!") % combo_streak
 		_combo_grace_bar.max_value = 1.0
 		_combo_grace_bar.value = 1.0
 		if not _combo_pause_announced:
@@ -1108,7 +1173,7 @@ func _on_combo_changed(combo_streak: int, remaining_grace: int, max_grace: int) 
 	else:
 		_combo_pause_announced = false
 		var safe: bool = grid_board != null and grid_board.round_had_clear
-		_combo_hud_label.text = (ThemeManager.localize("KOMBO x%d · GÜVENDE") % combo_streak) if safe else (ThemeManager.localize("KOMBO x%d · %d TAŞTA TEMİZLE") % [combo_streak, remaining_grace])
+		_combo_hud_label.text = (ThemeManager.localize("KOMBO x%d ✓") % combo_streak) if safe else (ThemeManager.localize("KOMBO x%d · %d") % [combo_streak, remaining_grace])
 		_combo_grace_bar.max_value = float(maxi(1, max_grace))
 		_combo_grace_bar.value = float(remaining_grace)
 
@@ -1127,9 +1192,7 @@ func toggle_pause() -> void:
 
 
 func toggle_sound() -> void:
-	var sound_on: bool = AudioManager.toggle_sound()
-	if _sound_btn != null:
-		_sound_btn.icon = ThemeManager.get_icon("sound" if sound_on else "mute")
+	AudioManager.toggle_sound()
 
 
 func toggle_haptics() -> void:
@@ -1139,46 +1202,11 @@ func toggle_haptics() -> void:
 # --- EKONOMİ & GÜÇLENDİRİCİLER ---
 
 func _sync_economy_ui() -> void:
-	if _coin_lbl != null:
-		var old_c: int = int(_coin_lbl.text) if _coin_lbl.text.is_valid_int() else GameState.coins
-		if old_c != GameState.coins:
-			ThemeManager.animate_number(_coin_lbl, old_c, GameState.coins, 0.35)
-		else:
-			_coin_lbl.text = str(GameState.coins)
 	if _ad_banner_btn != null:
 		_ad_banner_btn.visible = not GameState.no_ads
+	if _ad_zone != null:
+		_ad_zone.visible = not GameState.no_ads
 	_update_booster_buttons()
-
-
-func _on_joker_toggle_pressed() -> void:
-	if session_ended or is_paused or _game_over_pending:
-		return
-	var active_b: String = grid_board.active_booster if grid_board != null else ""
-	var rot_active: bool = piece_tray.rotate_mode_active if piece_tray != null else false
-	# Aktif bir joker hedefleme modu varsa tek dokunuşla iptal et
-	if active_b != "" or rot_active:
-		AudioManager.play_ui_click()
-		grid_board.set_booster_targeting("")
-		piece_tray.set_rotate_targeting(false)
-		_set_joker_drawer_open(false)
-		_update_booster_buttons()
-		return
-	AudioManager.play_ui_click()
-	_set_joker_drawer_open(not _joker_drawer_open)
-
-
-func _set_joker_drawer_open(open: bool) -> void:
-	_joker_drawer_open = open
-	if _joker_backdrop != null:
-		_joker_backdrop.visible = open
-	if _joker_dropdown != null:
-		_joker_dropdown.visible = open
-		if open and _joker_toggle_btn != null:
-			var btn_pos: Vector2 = _joker_toggle_btn.global_position
-			var btn_sz: Vector2 = _joker_toggle_btn.size
-			_joker_dropdown.global_position = Vector2(maxf(14.0, btn_pos.x), btn_pos.y + btn_sz.y + 8.0)
-			if _joker_cards_vb != null:
-				_animate_vertical_sequence(_joker_cards_vb.get_children())
 
 
 func _update_booster_buttons() -> void:
@@ -1197,33 +1225,7 @@ func _update_booster_buttons() -> void:
 		var is_act: bool = (qid == active_b) or (qid == "rotate" and rot_active)
 		var cnt: int = int(counts_map.get(qid, 0))
 		qb.text = ThemeManager.localize("İPTAL") if is_act else (("x%d" % cnt) if cnt > 0 else "+")
-		qb.modulate = Color(1.18, 1.12, 0.85, 1.0) if is_act else (Color.WHITE if cnt > 0 else Color(0.75, 0.78, 0.80, 0.85))
-	var total_jokers: int = hc + rotc + rc + bc
-	var any_active: bool = (active_b != "" or rot_active)
-
-	if _joker_toggle_btn != null:
-		_joker_toggle_btn.icon = ThemeManager.get_icon("close" if any_active else "joker")
-		_joker_toggle_btn.text = ThemeManager.localize("İPTAL") if any_active else str(total_jokers)
-		_joker_toggle_btn.modulate = Color(1.0, 0.92, 0.60) if any_active else Color.WHITE
-
-	if _btn_hammer != null:
-		_set_booster_btn(_btn_hammer, "ÇEKİÇ", "hammer", hc, active_b == "hammer")
-		_btn_hammer.modulate = Color(1.0, 0.92, 0.65) if active_b == "hammer" else Color.WHITE
-	if _btn_rotate != null:
-		_set_booster_btn(_btn_rotate, "DÖNDÜR", "rotate", rotc, rot_active)
-		_btn_rotate.modulate = Color(1.0, 0.92, 0.65) if rot_active else Color.WHITE
-	if _btn_refresh != null:
-		_set_booster_btn(_btn_refresh, "YENİLE", "refresh", rc, false)
-	if _btn_bomb != null:
-		_set_booster_btn(_btn_bomb, "BOMBA", "bomb", bc, active_b == "bomb")
-		_btn_bomb.modulate = Color(1.0, 0.92, 0.65) if active_b == "bomb" else Color.WHITE
-
-
-## Aktifken "kapat" ikonu, yoksa "+" (mağaza), varsa "xN" gösterir.
-func _set_booster_btn(btn: Button, title_txt: String, icon_name: String, count: int, active: bool) -> void:
-	btn.icon = ThemeManager.get_icon("close" if active else icon_name)
-	var raw: String = (title_txt + "  ·  İPTAL") if active else (("%s   x%d" % [title_txt, count]) if count > 0 else (title_txt + "   +"))
-	btn.text = ThemeManager.localize(raw)
+		qb.modulate = Color(1.12, 1.06, 0.82, 1.0) if is_act else (Color(1.0, 1.0, 1.0, 0.78) if cnt > 0 else Color(0.78, 0.80, 0.82, 0.52))
 
 
 func _on_booster_pressed(booster_id: String) -> void:
@@ -1294,6 +1296,9 @@ func _on_board_booster_executed(booster_id: String, summary: Dictionary) -> void
 
 
 func _open_shop_overlay() -> void:
+	for ch in get_children():
+		if ch.has_signal("shop_closed") and not ch.is_queued_for_deletion():
+			return
 	AudioManager.play_pickup()
 	grid_board.set_booster_targeting("")
 	piece_tray.set_rotate_targeting(false)
@@ -1326,16 +1331,17 @@ func _add_score(delta_pts: int) -> void:
 		_record_zone_active = true
 		var is_bb_endless: bool = (GameState.active_mode == GameState.PlayMode.MODE_NORMAL_ENDLESS)
 		piece_tray.record_zone = not is_bb_endless
-		AudioManager.play_booster()
+		AudioManager.play_record_zone()
 		show_combo_popup("REKORA ÇOK YAKIN!" if is_bb_endless else "REKOR BÖLGESİ!", Color("#F59E0B"))
 		show_status("Rekoru kırmak üzeresin!" if is_bb_endless else "Parçalar zorlaştı!", Color("#FDE68A"))
 	_update_record_banner()
 
-	# İlk kez Best Score geçildiğinde oyun başına 1 kez konfeti + bildirim + ses
+	# İlk kez Best Score geçildiğinde oyun başına 1 kez konfeti + bildirim + ses + kupa zıplaması
 	if not _new_best_announced and _run_initial_best > 0 and current_score > _run_initial_best:
 		_new_best_announced = true
 		AudioManager.play_new_best()
 		JuicyEffectsManager.play_record_confetti()
+		_pulse_best_pill()
 		show_combo_popup("★ YENİ REKOR! ★", Color("#FDE047"))
 		show_status("YENİ REKOR!", Color("#FDE68A"))
 
@@ -1360,14 +1366,16 @@ func _make_victory_stars(stars: int) -> HBoxContainer:
 		st.set_meta("earned", earned)
 		st.draw.connect(_draw_victory_star.bind(st, earned))
 		star_row.add_child(st)
-		if earned:
+		if earned and not JuicyEffectsManager.reduced_motion():
 			st.pivot_offset = Vector2(36, 36)
 			st.scale = Vector2.ZERO
 			var tw := st.create_tween()
 			tw.tween_interval(0.25 + 0.28 * float(si))
-			tw.tween_callback(func() -> void: AudioManager.play_pickup())
+			tw.tween_callback(func() -> void: AudioManager.play_star_earn(si))
 			tw.tween_property(st, "scale", Vector2(1.25, 1.25), 0.16).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 			tw.tween_property(st, "scale", Vector2.ONE, 0.12)
+	if stars > 0 and JuicyEffectsManager.reduced_motion():
+		AudioManager.play_star_earn(stars - 1)
 	return star_row
 
 
@@ -1455,6 +1463,86 @@ func build_daily_share_text(stars: int) -> String:
 	return "\n".join(lines)
 
 
+## Tüm modlar için oyuncunun kendi isteğiyle paylaşabileceği skor özeti (kişisel veri içermez).
+func build_score_share_text(is_victory: bool, stars: int = 0) -> String:
+	if GameState.active_mode == GameState.PlayMode.DAILY_MOSAIC and is_victory:
+		return build_daily_share_text(stars)
+	var mode_name: String = ThemeManager.localize("Sonsuz Mod")
+	if GameState.active_mode == GameState.PlayMode.MODE_SPECIAL_ENDLESS:
+		mode_name = ThemeManager.localize("Özel Sonsuz")
+	elif GameState.active_mode == GameState.PlayMode.CAMPAIGN:
+		mode_name = ThemeManager.localize("Macera %d") % int(level_config.get("stage", GameState.selected_stage))
+	elif GameState.active_mode == GameState.PlayMode.DAILY_MOSAIC:
+		mode_name = ThemeManager.localize("Günlük Bulmaca")
+	var out: Array = [
+		"RelicGrid · %s" % mode_name,
+		ThemeManager.localize("Skor: %d") % current_score
+	]
+	if is_victory and stars > 0:
+		var st_str: String = ""
+		for i in range(3):
+			st_str += "⭐" if i < stars else "☆"
+		out.append(st_str)
+	if lines_done > 0:
+		out.append(ThemeManager.localize("Temizlenen satır: %d") % lines_done)
+	return "\n".join(out)
+
+
+## Yalnızca oyuncu düğmeye açıkça bastığında oyun sonu skor kartını cihaza PNG olarak yerel kaydeder.
+func save_score_card_local() -> String:
+	if DisplayServer.get_name() == "headless":
+		return ""
+	var vp: Viewport = get_viewport()
+	if vp == null or vp.get_texture() == null:
+		return ""
+	var img: Image = vp.get_texture().get_image()
+	if img == null or img.is_empty():
+		return ""
+	DirAccess.make_dir_recursive_absolute("user://shares")
+	var file_path: String = "user://shares/relicgrid_score_%d.png" % Time.get_unix_time_from_system()
+	if img.save_png(file_path) == OK:
+		return file_path
+	return ""
+
+
+## Oyun sonu / zafer ekranında şeffaf, oyuncu onaylı paylaşım satırı (panoya kopyala + yerel kart kaydet).
+func _make_score_share_row(is_victory: bool, stars: int = 0) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+
+	var copy_btn := ThemeManager.make_button("SKORU PAYLAŞ", 19, "purple", 14, "share")
+	copy_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	copy_btn.custom_minimum_size = Vector2(0, 58)
+	copy_btn.pressed.connect(func() -> void:
+		AudioManager.play_ui_click()
+		var im: Control = InviteCardModalScript.new()
+		im.set("share_score", current_score)
+		var m_lbl: String = ThemeManager.localize("Sonsuz Mod")
+		if GameState.active_mode == GameState.PlayMode.MODE_SPECIAL_ENDLESS:
+			m_lbl = ThemeManager.localize("Özel Sonsuz")
+		elif GameState.active_mode == GameState.PlayMode.CAMPAIGN:
+			m_lbl = ThemeManager.localize("Macera %d") % int(level_config.get("stage", GameState.selected_stage))
+		elif GameState.active_mode == GameState.PlayMode.DAILY_MOSAIC:
+			m_lbl = ThemeManager.localize("Günlük Bulmaca")
+		im.set("share_mode_label", m_lbl)
+		add_child(im)
+	)
+	row.add_child(copy_btn)
+
+	var save_btn := ThemeManager.make_button("KARTI KAYDET", 19, "stone", 14, "star")
+	save_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	save_btn.custom_minimum_size = Vector2(0, 58)
+	save_btn.pressed.connect(func() -> void:
+		AudioManager.play_ui_click()
+		var saved_p: String = save_score_card_local()
+		save_btn.text = ThemeManager.localize("KAYDEDİLDİ ✓") if saved_p != "" else ThemeManager.localize("KAYDEDİLEMEDİ")
+		if saved_p != "":
+			save_btn.icon = ThemeManager.get_icon("check")
+	)
+	row.add_child(save_btn)
+	return row
+
+
 func _on_quest_completed(_text: String) -> void:
 	show_status("GÖREV TAMAM!", Color("#34D399"))
 
@@ -1463,6 +1551,8 @@ func _update_record_banner() -> void:
 	if _record_banner == null:
 		return
 	_record_banner.visible = _record_zone_active
+	if _title_lbl != null:
+		_title_lbl.visible = not _record_zone_active
 	if not _record_zone_active:
 		return
 	var left: int = _run_initial_best - current_score
@@ -1513,7 +1603,7 @@ func _on_piece_placed(summary: Dictionary) -> void:
 	var all_clear_gold_raw: int = 0
 	var is_all_clear: bool = bool(summary.get("all_clear", lines_c > 0 and int(summary.get("occupied_count", 1)) == 0))
 	if is_all_clear and allow_coins:
-		all_clear_gold_raw = 40 + 10 * mini(streak_c, 10)
+		all_clear_gold_raw = 5 + mini(streak_c, 5)
 
 	var all_clear_gold_awarded: int = 0
 	if step_for_coins >= 0:
@@ -1538,6 +1628,7 @@ func _on_piece_placed(summary: Dictionary) -> void:
 
 	# Block Blast tarzı patlayıcı dopamin geri bildirimi: uçan küreler, şok dalgası, konfeti & coşku!
 	if lines_c > 0:
+		_bounce_score_pill()
 		var from_p: Vector2 = summary.get("anchor_global", grid_board.get_board_center_global())
 		if _score_holder != null:
 			var to_p: Vector2 = _score_holder.global_position + _score_holder.size * 0.5
@@ -1548,18 +1639,22 @@ func _on_piece_placed(summary: Dictionary) -> void:
 		if lines_c >= 3:
 			JuicyEffectsManager.play_record_confetti()
 
+		var combo_suffix: String = (" · x%d" % streak_c) if streak_c >= 3 else ""
 		if bool(summary.get("combo_rescued", false)):
 			show_combo_popup(ThemeManager.localize("KOMBO KURTARILDI! x%d") % streak_c, Color("#34D399"))
 			JuicyEffectsManager.shake(6.0, 0.18)
 		elif bool(summary.get("fever_activated", false)):
 			show_combo_popup("★ FEVER x2! ★", Color("#F97316"))
 			JuicyEffectsManager.spawn_golden_ring(grid_board.get_board_center_global(), 260.0, Color("#F97316"))
+			if not _fever_tip_shown and _tut_step < 0:
+				_fever_tip_shown = true
+				show_status("ATEŞ MODU! 5 hamle ×2 puan + ekstra taş patlar!", Color("#F97316"))
 		elif lines_c >= 4:
-			show_combo_popup("İNANILMAZ!  %d×" % lines_c, Color("#FDE047"))
+			show_combo_popup(ThemeManager.localize("İNANILMAZ!  %d×") % lines_c + combo_suffix, Color("#FDE047"))
 		elif lines_c == 3:
-			show_combo_popup("MUHTEŞEM!  3×", Color("#FB923C"))
+			show_combo_popup(ThemeManager.localize("MUHTEŞEM!  3×") + combo_suffix, Color("#FB923C"))
 		elif lines_c == 2:
-			show_combo_popup("HARİKA!  2×", Color("#FACC15"))
+			show_combo_popup(ThemeManager.localize("HARİKA!  2×") + combo_suffix, Color("#FACC15"))
 		elif streak_c >= 3:
 			var hype_idx: int = clampi(streak_c - 3, 0, HYPE_WORDS.size() - 1)
 			show_combo_popup("%s  COMBO x%d!" % [str(HYPE_WORDS[hype_idx]), streak_c], Color("#FDE68A"))
@@ -1567,6 +1662,10 @@ func _on_piece_placed(summary: Dictionary) -> void:
 			show_combo_popup("COMBO x2!", Color("#6EE7B7"))
 		else:
 			show_combo_popup("GÜZEL!", Color("#FDE68A"))
+
+		if streak_c == 3 and not _combo_tip_shown and _tut_step < 0:
+			_combo_tip_shown = true
+			show_status("KOMBO x3! Her 3'lü turda temizle, zinciri koru!", Color("#34D399"))
 
 		# All-Clear Bonusu: 8x8 alanda blok kalmayınca ekstra puan + kutlama yazısı
 		if is_all_clear:
@@ -1680,17 +1779,19 @@ func _begin_game_over_sequence() -> void:
 		return
 	_game_over_pending = true
 	piece_tray.set_interaction_locked(true)
-	# Oyuncunun son tahta durumunu görebilmesi için 0.9 sn grileşme + hafif titreşim beklemesi
+	# Block Blast tarzı oyun sonu perde kapanışı: taşlar satır satır grileşir, ardından sonuç penceresi açılır
 	var gray_col := Color(0.58, 0.60, 0.64, 0.92)
 	var tw := create_tween()
 	if grid_board != null and is_instance_valid(grid_board):
+		if grid_board.has_method("play_game_over_curtain") and not JuicyEffectsManager.reduced_motion():
+			grid_board.play_game_over_curtain()
 		tw.set_parallel(true)
-		tw.tween_property(grid_board, "modulate", gray_col, 0.45).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		tw.tween_property(grid_board, "modulate", gray_col, 0.48).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 		if not JuicyEffectsManager.reduced_motion():
 			JuicyEffectsManager.shake(4.0, 0.22)
 	if piece_tray != null and is_instance_valid(piece_tray):
 		tw.tween_property(piece_tray, "modulate", gray_col, 0.45).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-	tw.chain().tween_interval(0.45)
+	tw.chain().tween_interval(0.42)
 	tw.chain().tween_callback(func() -> void:
 		_game_over_pending = false
 		if not session_ended:
@@ -1735,7 +1836,7 @@ func _collect_gems(summary: Dictionary) -> void:
 	if g <= 0:
 		return
 	gems_collected += g
-	AudioManager.play_pickup()
+	AudioManager.play_gem_collect()
 	if _goal_info_lbl != null and _goal_info_lbl.visible:
 		var to_p: Vector2 = _goal_info_lbl.global_position + _goal_info_lbl.size * 0.5
 		for gp in summary.get("gem_globals", []):
@@ -1932,7 +2033,7 @@ func _trigger_stage_clear() -> void:
 		_modal_mosaic_strip.custom_minimum_size = Vector2(0, 66)
 		_modal_mosaic_strip.draw.connect(_draw_modal_mosaic_board)
 		_modal_box.add_child(_modal_mosaic_strip)
-		_modal_box.add_child(_make_share_button(stars))
+	_modal_box.add_child(_make_score_share_row(true, stars))
 
 	if GameState.active_mode == GameState.PlayMode.CAMPAIGN and int(level_config["stage"]) < GameState.MAX_CAMPAIGN_STAGE:
 		var next_stage: int = int(level_config["stage"]) + 1
@@ -2067,6 +2168,7 @@ func _trigger_game_over() -> void:
 		AdManager.on_game_end_continue(func() -> void: _start_configured_level(true), _declined_offer())
 	)
 	_modal_box.add_child(retry_btn)
+	_modal_box.add_child(_make_score_share_row(false, 0))
 	# Grup 14: 2X ALTIN asıl butonun (TEKRAR) altında, ikincil
 	if not daily_already_claimed:
 		_add_double_coins_button(coin_gain)
@@ -2095,20 +2197,21 @@ func revive_game() -> void:
 	_game_over_pending = false
 	if grid_board != null and is_instance_valid(grid_board):
 		grid_board.modulate = Color.WHITE
+		grid_board.reset_game_over_curtain()
 	if piece_tray != null and is_instance_valid(piece_tray):
 		piece_tray.modulate = Color.WHITE
 	_hide_modal()
 	# Hamle sınırı dolduysa ek hamle verilir (tahta da açılır).
 	if moves_ran_out():
 		_extra_moves += LevelGenerator.REVIVE_EXTRA_MOVES
-	grid_board.clear_center_area(1)
+	grid_board.clear_densest_area(1)
 	piece_tray.set_interaction_locked(false)
 	piece_tray.refill_tray(true)
+	_refresh_hud()
 	save_current_progress()
 
 
 func _open_pause_modal() -> void:
-	_set_joker_drawer_open(false)
 	AudioManager.play_pickup()
 	grid_board.set_booster_targeting("")
 	piece_tray.set_rotate_targeting(false)
@@ -2143,6 +2246,29 @@ func _open_pause_modal() -> void:
 	resume_btn.pressed.connect(toggle_pause)
 	_modal_box.add_child(resume_btn)
 	sequence_items.append(resume_btn)
+
+	# 1b) Tek dokunuşla hızlı eylemler: YENİDEN BAŞLA + ANA MENÜ (2 katman alta gizlenmez!)
+	var quick_row := HBoxContainer.new()
+	quick_row.add_theme_constant_override("separation", 12)
+	var quick_restart_btn := ThemeManager.make_button("YENİDEN BAŞLA", 22, "emerald", 16, "refresh")
+	quick_restart_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	quick_restart_btn.custom_minimum_size = Vector2(0, 74)
+	quick_restart_btn.pressed.connect(func() -> void:
+		AudioManager.play_pickup()
+		_start_configured_level(true)
+	)
+	quick_row.add_child(quick_restart_btn)
+	var quick_menu_btn := ThemeManager.make_button("ANA MENÜ", 22, "stone", 16, "back")
+	quick_menu_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	quick_menu_btn.custom_minimum_size = Vector2(0, 74)
+	quick_menu_btn.pressed.connect(func() -> void:
+		save_current_progress()
+		AudioManager.play_pickup()
+		AdManager.on_game_end_continue(func() -> void: ThemeManager.change_scene_smooth("res://scenes/MainMenu.tscn"), false)
+	)
+	quick_row.add_child(quick_menu_btn)
+	_modal_box.add_child(quick_row)
+	sequence_items.append(quick_row)
 
 	# Akordeon durumları (aynı anda sadece bir bölüm açık kalır — gözü yormaz)
 	var open_section: Array = [""]
@@ -2185,10 +2311,10 @@ func _open_pause_modal() -> void:
 	)
 	audio_vb.add_child(mus_btn)
 
-	var snd_btn := _make_setting_toggle_row("SES EFEKTLERİ", not AudioManager.sound_muted)
+	var snd_btn := _make_setting_toggle_row("BLOK KOYMA EFEKTLERİ", not AudioManager.block_sfx_muted)
 	snd_btn.pressed.connect(func() -> void:
-		toggle_sound()
-		_update_setting_toggle_row(snd_btn, "SES EFEKTLERİ", not AudioManager.sound_muted)
+		AudioManager.toggle_block_sfx()
+		_update_setting_toggle_row(snd_btn, "BLOK KOYMA EFEKTLERİ", not AudioManager.block_sfx_muted)
 	)
 	audio_vb.add_child(snd_btn)
 
@@ -2232,14 +2358,6 @@ func _open_pause_modal() -> void:
 	)
 	gameplay_vb.add_child(rm_btn)
 
-	var restart_btn := ThemeManager.make_button("YENİDEN BAŞLA", 24, "stone", 16, "refresh")
-	restart_btn.custom_minimum_size = Vector2(0, 74)
-	restart_btn.pressed.connect(func() -> void:
-		AudioManager.play_pickup()
-		_start_configured_level(true)
-	)
-	gameplay_vb.add_child(restart_btn)
-
 	var shop_btn := ThemeManager.make_button("PAZAR", 24, "amber_solid", 16, "shop")
 	shop_btn.custom_minimum_size = Vector2(0, 74)
 	shop_btn.pressed.connect(func() -> void:
@@ -2263,21 +2381,12 @@ func _open_pause_modal() -> void:
 	section_drawers["gameplay"] = gameplay_drawer
 	gameplay_btn.pressed.connect(func() -> void: toggle_section.call("gameplay"))
 
-	# 4) Sade alt çıkış butonu: ANA MENÜ
-	var menu_btn := ThemeManager.make_button("ANA MENÜ", 25, "stone", 18, "back")
-	menu_btn.custom_minimum_size = Vector2(0, 78)
-	menu_btn.pressed.connect(func() -> void:
-		save_current_progress()
-		AudioManager.play_pickup()
-		AdManager.on_game_end_continue(func() -> void: ThemeManager.change_scene_smooth("res://scenes/MainMenu.tscn"), false)
-	)
-	_modal_box.add_child(menu_btn)
-	sequence_items.append(menu_btn)
-
 	_animate_vertical_sequence(sequence_items)
 
 
 func _animate_vertical_sequence(items: Array) -> void:
+	if JuicyEffectsManager.reduced_motion():
+		return
 	for i in range(items.size()):
 		var ctrl := items[i] as Control
 		if ctrl == null or not is_instance_valid(ctrl):
@@ -2563,27 +2672,49 @@ func _advance_tutorial(lines: int) -> void:
 	save_current_progress()
 
 
+func _draw_pointer_hand(ctrl: Control) -> void:
+	var c := Vector2(30.0, 20.0)
+	var hc: Color = ThemeManager.get_color("border_gold")
+	# Temas noktası yumuşak altın halka
+	ctrl.draw_circle(c, 18.0, Color(hc.r, hc.g, hc.b, 0.22))
+	ctrl.draw_arc(c, 13.0, 0.0, TAU, 28, Color("#FDE047"), 2.5, true)
+	# İşaret parmağı + el silueti (gölge + sıcak krem dolgu + koyu kontur)
+	var hand_pts := PackedVector2Array([
+		Vector2(26, 16), Vector2(34, 16), Vector2(36, 32),
+		Vector2(44, 30), Vector2(48, 35), Vector2(54, 36),
+		Vector2(56, 48), Vector2(50, 62), Vector2(28, 62),
+		Vector2(18, 48), Vector2(16, 38), Vector2(23, 35), Vector2(25, 39)
+	])
+	var sh_pts := PackedVector2Array()
+	for p in hand_pts:
+		sh_pts.append(p + Vector2(2.0, 3.5))
+	ctrl.draw_colored_polygon(sh_pts, Color(0.05, 0.08, 0.07, 0.42))
+	ctrl.draw_colored_polygon(hand_pts, Color("#FFF7ED"))
+	var outline := hand_pts.duplicate()
+	outline.append(hand_pts[0])
+	ctrl.draw_polyline(outline, Color("#3B2F2F"), 2.4, true)
+
+
 func _show_tutorial_hand(target: Array) -> void:
 	_hide_tutorial_hand()
 	if target.is_empty():
 		return
 	var hand := Control.new()
 	hand.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	hand.size = Vector2(56, 56)
+	hand.size = Vector2(68, 68)
 	hand.z_index = 25
-	hand.draw.connect(func() -> void:
-		var hc: Color = ThemeManager.get_color("border_gold")
-		hand.draw_circle(Vector2(28, 28), 24.0, Color(hc.r, hc.g, hc.b, 0.25))
-		hand.draw_circle(Vector2(28, 28), 13.0, hc)
-	)
+	hand.draw.connect(_draw_pointer_hand.bind(hand))
 	add_child(hand)
 	_tut_hand = hand
 	var tgt := Vector2.ZERO
 	for p in target:
 		tgt += grid_board.get_cell_global_center(int(p[1]), int(p[0]))
 	tgt /= float(target.size())
-	var start: Vector2 = piece_tray.get_slot_center_global(1) - hand.size * 0.5
-	var end: Vector2 = tgt - hand.size * 0.5
+	var start: Vector2 = piece_tray.get_slot_center_global(1) - Vector2(30.0, 20.0)
+	var end: Vector2 = tgt - Vector2(30.0, 20.0)
+	if JuicyEffectsManager.reduced_motion():
+		hand.position = end
+		return
 	hand.position = start
 	_tut_hand_tween = create_tween().set_loops()
 	_tut_hand_tween.tween_property(hand, "modulate:a", 1.0, 0.2)
@@ -2636,27 +2767,20 @@ func _show_endless_hand_tutorial() -> void:
 	pill.add_child(lbl)
 	top_center.add_child(pill)
 
-	# Sürükleyen parlayan dokunuş halkası + işaretçi
+	# Sürükleyen vektörel el işaretçisi + temas halkası
 	var hand := Control.new()
 	hand.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hand.size = Vector2(68, 68)
-	hand.draw.connect(func() -> void:
-		var c := Vector2(34, 34)
-		hand.draw_circle(c, 30.0, Color(0.99, 0.85, 0.25, 0.24))
-		hand.draw_arc(c, 24.0, 0.0, TAU, 32, Color("#FDE047"), 3.5, true)
-		hand.draw_circle(c, 12.0, Color("#FEF9C3"))
-		# Yukarı ok ucu
-		var pts := PackedVector2Array([
-			Vector2(34, 4), Vector2(24, 18), Vector2(44, 18)
-		])
-		hand.draw_colored_polygon(pts, Color("#FDE047"))
-	)
+	hand.draw.connect(_draw_pointer_hand.bind(hand))
 	hand.queue_redraw()
 	overlay.add_child(hand)
 
 	var vp: Vector2 = get_viewport_rect().size
-	var start_pos := Vector2(vp.x * 0.5 - 34.0, vp.y * 0.80 - 34.0)
-	var end_pos: Vector2 = grid_board.get_board_center_global() - Vector2(34.0, 34.0)
+	var start_pos := Vector2(vp.x * 0.5 - 30.0, vp.y * 0.80 - 20.0)
+	var end_pos: Vector2 = grid_board.get_board_center_global() - Vector2(30.0, 20.0)
+	if JuicyEffectsManager.reduced_motion():
+		hand.position = end_pos
+		return
 	hand.position = start_pos
 
 	_endless_hand_tween = create_tween().set_loops()
@@ -2778,6 +2902,19 @@ func _bounce_score_pill() -> void:
 	if JuicyEffectsManager.reduced_motion():
 		return
 	_score_holder.pivot_offset = _score_holder.size * 0.5
+	if _score_pill_tween != null and _score_pill_tween.is_valid():
+		_score_pill_tween.kill()
+	_score_pill_tween = create_tween()
+	_score_pill_tween.tween_property(_score_holder, "scale", Vector2(1.16, 1.16), 0.07).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	_score_pill_tween.tween_property(_score_holder, "scale", Vector2.ONE, 0.11).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+
+
+func _pulse_best_pill() -> void:
+	if _best_panel == null or not is_instance_valid(_best_panel):
+		return
+	if JuicyEffectsManager.reduced_motion():
+		return
+	_best_panel.pivot_offset = _best_panel.size * 0.5
 	var tw := create_tween()
-	tw.tween_property(_score_holder, "scale", Vector2(1.18, 1.18), 0.07).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	tw.tween_property(_score_holder, "scale", Vector2(1.0, 1.0), 0.11).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.tween_property(_best_panel, "scale", Vector2(1.22, 1.22), 0.12).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_property(_best_panel, "scale", Vector2.ONE, 0.16).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)

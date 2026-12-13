@@ -165,7 +165,7 @@ func generate_trio(board: Array[Array], allow_rescue_boost: bool = true) -> Arra
 		if needs_rescue:
 			candidate.append(_pick_rescue(rescue_candidates, multi_candidates))
 			used_rescue = true
-		elif allow_rescue_boost and not rescue_candidates.is_empty() and _rng.randf() < 0.65 - 0.55 * difficulty - 0.30 * late_pressure:
+		elif allow_rescue_boost and not rescue_candidates.is_empty() and _rng.randf() < 0.45 - 0.40 * difficulty - 0.25 * late_pressure:
 			candidate.append(_pick_rescue(rescue_candidates, multi_candidates))
 			used_rescue = true
 
@@ -258,13 +258,6 @@ func _count_fittable_in_trio(board: Array[Array], trio: Array[BlockShape]) -> in
 		if p != null and _can_piece_fit_anywhere(board, p):
 			count += 1
 	return count
-
-
-func can_any_piece_fit(board: Array[Array], remaining_pieces: Array[BlockShape]) -> bool:
-	for piece: BlockShape in remaining_pieces:
-		if piece != null and _can_piece_fit_anywhere(board, piece):
-			return true
-	return false
 
 
 func is_trio_solvable(board: Array[Array], trio: Array[BlockShape]) -> bool:

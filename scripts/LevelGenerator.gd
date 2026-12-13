@@ -395,6 +395,7 @@ static func generate_campaign_level(stage_num: int) -> Dictionary:
 		"active_mask": arch_data["mask"],
 		"initial_cells": initial_cells,
 		"boss": boss,
+		"boss_pattern": boss_pattern_name(stage) if boss else "",
 		"move_limit": move_limit,
 		"goal_kind": goal_kind_for_stage(stage),
 		"target_score": target_score,
@@ -435,6 +436,19 @@ static func stage_move_limit(stage: int, star_moves: Array) -> int:
 	return maxi(int(star_moves[0]) + 4, int(ceil(base * lerpf(MOVE_LIMIT_FACTOR_EARLY, MOVE_LIMIT_FACTOR_LATE, t))))
 
 
+const BOSS_PATTERN_NAMES: Array[String] = [
+	"Çifte Sütun",
+	"Köşe Kaleleri",
+	"Merkez Haçı",
+	"Dama Kalkanı",
+	"Tapınak Kemeri"
+]
+
+
+static func boss_pattern_name(stage: int) -> String:
+	return BOSS_PATTERN_NAMES[int(int(stage / 10) % BOSS_PATTERN_NAMES.size())]
+
+
 static func is_boss_stage(stage: int) -> bool:
 	return stage >= BOSS_FROM_STAGE and stage % BOSS_EVERY == 0
 
@@ -448,14 +462,33 @@ static func boss_initial_cells(stage: int, arch_data: Dictionary) -> Array:
 	var mask: Array = arch_data["mask"]
 	var rng := RandomNumberGenerator.new()
 	rng.seed = int(stage) * 2654435761 + 4242
-	var candidates: Array[Vector2i] = []
+	var primary: Array[Vector2i] = []
+	var secondary: Array[Vector2i] = []
+	var pattern_id: int = int(int(stage / 10) % 5)
+	var mid_r: int = rows / 2
+	var mid_c: int = cols / 2
 	var active: int = 0
 	for r in range(rows):
 		for c in range(cols):
 			if bool((mask[r] as Array)[c]):
 				active += 1
-				if r >= rows / 2 - 1:
-					candidates.append(Vector2i(c, r))
+				var pt := Vector2i(c, r)
+				var is_pat: bool = false
+				match pattern_id:
+					0: # Çifte Sütun Kapısı (sol/sağ simetrik sütunlar)
+						is_pat = (c == 1 or c == cols - 2) and r >= 1 and r <= rows - 2
+					1: # Köşe Kaleleri (4 köşe bölgesinde çapraz savunma)
+						is_pat = ((r <= 2 or r >= rows - 3) and (c <= 2 or c >= cols - 3))
+					2: # Merkez Haçı (ortada taktiksel artı deseni)
+						is_pat = ((absi(r - mid_r) <= 1 and absi(c - mid_c) <= 2) or (absi(c - mid_c) <= 1 and absi(r - mid_r) <= 2))
+					3: # Dama Örüntüsü (alt-orta alanda çapraz boşluklar)
+						is_pat = (r >= mid_r - 1) and ((r + c) % 2 == 0)
+					_: # Tapınak Kemeri (alt ve yan çerçeve kemeri)
+						is_pat = (r >= rows - 2) or (r >= mid_r - 1 and (c <= 1 or c >= cols - 2))
+				if is_pat:
+					primary.append(pt)
+				elif r >= mid_r - 1:
+					secondary.append(pt)
 	# Küçük tahtalarda (Sekizgen 52 hücre) dolgu azalır: 64+ hücrede tam oran, 52'de yarısı.
 	var size_scale: float = clampf(float(active - 40) / 24.0, 0.5, 1.0)
 	var want: int = int(round(float(active) * BOSS_FILL_RATIO * size_scale))
@@ -475,12 +508,16 @@ static func boss_initial_cells(stage: int, arch_data: Dictionary) -> Array:
 		col_free[c] = n2
 	var pals: Array[String] = ["ruby", "amber", "jade", "sapphire", "amethyst"]
 	var out: Array = []
-	# Karıştır (sabit tohumla)
-	for i in range(candidates.size() - 1, 0, -1):
-		var j: int = rng.randi_range(0, i)
-		var t: Vector2i = candidates[i]
-		candidates[i] = candidates[j]
-		candidates[j] = t
+	# Desen adaylarını ve yedek adayları ayrı ayrı sabit tohumla karıştır (taktiksel kimlik korunur)
+	for list_arr in [primary, secondary]:
+		for i in range(list_arr.size() - 1, 0, -1):
+			var j: int = rng.randi_range(0, i)
+			var t: Vector2i = list_arr[i]
+			list_arr[i] = list_arr[j]
+			list_arr[j] = t
+	var candidates: Array[Vector2i] = []
+	candidates.append_array(primary)
+	candidates.append_array(secondary)
 	for p in candidates:
 		if out.size() >= want:
 			break
@@ -488,7 +525,10 @@ static func boss_initial_cells(stage: int, arch_data: Dictionary) -> Array:
 			continue
 		row_free[p.y] = int(row_free[p.y]) - 1
 		col_free[p.x] = int(col_free[p.x]) - 1
-		out.append(_make_cell(p.x, p.y, ObstacleType.NONE, pals[rng.randi_range(0, pals.size() - 1)], rng.randi_range(0, 5)))
+		var cell_d: Dictionary = _make_cell(p.x, p.y, ObstacleType.NONE, pals[rng.randi_range(0, pals.size() - 1)], rng.randi_range(0, 5))
+		# Görsel patron taşı işareti (ekonomi/puan/engel değiştirmeden yalnızca statik altın iç çerçeve verir)
+		cell_d["boss_tile"] = true
+		out.append(cell_d)
 	return out
 
 

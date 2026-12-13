@@ -299,18 +299,18 @@ static func draw_relic_tile(
 	rune_id: int,
 	alpha: float = 1.0,
 	gold_pulse: float = 0.0,
-	is_special_rune: bool = false
+	is_special_rune: bool = false,
+	override_style: int = -1
 ) -> void:
 	if rect.size.x <= 2.0 or rect.size.y <= 2.0:
 		return
 	var pal: Dictionary = get_palette(palette_id)
-	if bool(ThemeManager.get_theme_data().get("clay", false)):
-		_draw_clay_tile(canvas, rect, pal, palette_id, rune_id, alpha, gold_pulse, is_special_rune)
+	if bool(ThemeManager.get_theme_data().get("clay", false)) or override_style >= 0 or block_style != BLOCK_STYLE_FACETED:
+		_draw_clay_tile(canvas, rect, pal, palette_id, rune_id, alpha, gold_pulse, is_special_rune, override_style)
 		return
 	var c_fill: Color = pal["fill"]
 	var c_hi: Color = pal["highlight"]
 	var c_sh: Color = pal["shadow"]
-	var c_in: Color = pal["inner"]
 	var c_rune: Color = pal["rune"]
 
 	if is_special_rune:
@@ -320,7 +320,6 @@ static func draw_relic_tile(
 	c_fill.a *= alpha
 	c_hi.a *= alpha
 	c_sh.a *= alpha
-	c_in.a *= alpha
 	c_rune.a *= alpha
 
 	# Sade, göz yormayan mat tasarım (temiz hatlar, yumuşak derinlik)
@@ -364,22 +363,70 @@ static func _round_rect(canvas: CanvasItem, r: Rect2, col: Color, radius: float)
 	_cached_fill_sb.draw(canvas.get_canvas_item(), r)
 
 
-## Taş görünümü (Grup 12b). 0 = Klasik (eski hamur + rün), 1 = Tombul (daha hacimli, parlak, rünsüz),
-## 2 = Mücevher (kesik kenarlı, ışıklı yüzeyler, rünsüz). Proje sahibinin seçimine göre varsayılan ayarlanır.
+## Taş görünümü (Grup 12b + Grup 22 Taş Kaplamaları).
+## Tamamı kozmetiktir, oyuna avantaj sağlamaz; renk körü sembolleri tüm kaplamalarda çalışır.
 const BLOCK_STYLE_CLASSIC: int = 0
 const BLOCK_STYLE_PLUMP: int = 1
 const BLOCK_STYLE_FACETED: int = 2
+const BLOCK_STYLE_CRYSTAL: int = 3
+const BLOCK_STYLE_NEON_RUNE: int = 4
+const BLOCK_STYLE_GOLD_LEAF: int = 5
+const BLOCK_STYLE_MOSAIC: int = 6
+
+const SKIN_ORDER: Array = [
+	"faceted",
+	"plump",
+	"classic",
+	"mosaic",
+	"crystal",
+	"neon_rune",
+	"gold_leaf"
+]
+
+const SKIN_CATALOG: Dictionary = {
+	"faceted": {"name": "KESME TAŞ", "cost": 0, "style": BLOCK_STYLE_FACETED},
+	"plump": {"name": "DOLGUN", "cost": 1500, "style": BLOCK_STYLE_PLUMP},
+	"classic": {"name": "KLASİK RÜN", "cost": 1500, "style": BLOCK_STYLE_CLASSIC},
+	"mosaic": {"name": "MOZAİK", "cost": 2000, "style": BLOCK_STYLE_MOSAIC},
+	"crystal": {"name": "KRİSTAL", "cost": 2500, "style": BLOCK_STYLE_CRYSTAL},
+	"neon_rune": {"name": "NEON RÜN", "cost": 2500, "style": BLOCK_STYLE_NEON_RUNE},
+	"gold_leaf": {"name": "ALTIN VARAK", "cost": 3000, "style": BLOCK_STYLE_GOLD_LEAF}
+}
+
 static var block_style: int = BLOCK_STYLE_FACETED
 
 
-## Hamur (clay) blok. Stil 0: tombul, yuvarlak köşeli, mat; ortada bastırılmış rün.
-static func _draw_clay_tile(canvas: CanvasItem, rect: Rect2, pal: Dictionary, palette_id: String, rune_id: int, alpha: float, gold_pulse: float, is_special_rune: bool) -> void:
-	if block_style == BLOCK_STYLE_PLUMP:
-		_draw_plump_tile(canvas, rect, pal, palette_id, rune_id, alpha, gold_pulse, is_special_rune)
-		return
-	if block_style == BLOCK_STYLE_FACETED:
-		_draw_faceted_tile(canvas, rect, pal, palette_id, rune_id, alpha, gold_pulse, is_special_rune)
-		return
+static func get_skin_data(skin_id: String) -> Dictionary:
+	return SKIN_CATALOG.get(skin_id, SKIN_CATALOG["faceted"])
+
+
+static func apply_skin(skin_id: String) -> void:
+	var d: Dictionary = get_skin_data(skin_id)
+	block_style = int(d.get("style", BLOCK_STYLE_FACETED))
+
+
+## Hamur (clay) / kaplama blok dağıtıcı.
+static func _draw_clay_tile(canvas: CanvasItem, rect: Rect2, pal: Dictionary, palette_id: String, rune_id: int, alpha: float, gold_pulse: float, is_special_rune: bool, override_style: int = -1) -> void:
+	var st: int = override_style if override_style >= 0 else block_style
+	match st:
+		BLOCK_STYLE_PLUMP:
+			_draw_plump_tile(canvas, rect, pal, palette_id, rune_id, alpha, gold_pulse, is_special_rune)
+			return
+		BLOCK_STYLE_FACETED:
+			_draw_faceted_tile(canvas, rect, pal, palette_id, rune_id, alpha, gold_pulse, is_special_rune)
+			return
+		BLOCK_STYLE_CRYSTAL:
+			_draw_crystal_tile(canvas, rect, pal, palette_id, rune_id, alpha, gold_pulse, is_special_rune)
+			return
+		BLOCK_STYLE_NEON_RUNE:
+			_draw_neon_rune_tile(canvas, rect, pal, palette_id, rune_id, alpha, gold_pulse, is_special_rune)
+			return
+		BLOCK_STYLE_GOLD_LEAF:
+			_draw_gold_leaf_tile(canvas, rect, pal, palette_id, rune_id, alpha, gold_pulse, is_special_rune)
+			return
+		BLOCK_STYLE_MOSAIC:
+			_draw_mosaic_tile(canvas, rect, pal, palette_id, rune_id, alpha, gold_pulse, is_special_rune)
+			return
 	var sz: float = rect.size.x
 	var rad: float = sz * 0.26
 	var base_h: float = clampf(sz * 0.09, 2.0, 5.0)
@@ -421,7 +468,7 @@ static func _draw_tile_glow(canvas: CanvasItem, body: Rect2, rad: float, alpha: 
 
 
 ## Özel rün taşında (temizlenince +250) rün kalır; normal taşlar sade.
-static func _draw_tile_center(canvas: CanvasItem, center: Vector2, sz: float, pal: Dictionary, palette_id: String, rune_id: int, alpha: float, is_special_rune: bool) -> void:
+static func _draw_tile_center(canvas: CanvasItem, center: Vector2, sz: float, _pal: Dictionary, palette_id: String, rune_id: int, alpha: float, is_special_rune: bool) -> void:
 	if sz >= 16.0 and ThemeManager.colorblind_mode:
 		draw_colorblind_symbol(canvas, center, sz * 0.22, palette_id, alpha * 0.9)
 	elif is_special_rune and sz >= 18.0:
@@ -482,13 +529,123 @@ static func _draw_faceted_tile(canvas: CanvasItem, rect: Rect2, pal: Dictionary,
 	# Ön yüz
 	var face := Rect2(itl, ibr - itl)
 	canvas.draw_rect(face, Color(c_fill.r, c_fill.g, c_fill.b, a), true)
-	# Ön yüzde üstten hafif parlama
-	canvas.draw_rect(Rect2(face.position, Vector2(face.size.x, face.size.y * 0.42)), Color(1, 1, 1, 0.14 * a), true)
+	# Ön yüzde üstten yumuşak cam/kristal parlama + üst-sol köşe parıltı noktası
+	canvas.draw_rect(Rect2(face.position, Vector2(face.size.x, face.size.y * 0.42)), Color(1, 1, 1, 0.16 * a), true)
+	if sz >= 20.0:
+		var glint_r: float = maxf(1.4, sz * 0.055)
+		canvas.draw_circle(itl + Vector2(glint_r * 1.35, glint_r * 1.25), glint_r, Color(1, 1, 1, 0.55 * a))
 	# İnce koyu dış çizgi: taşlar birbirinden ayrılsın
-	canvas.draw_rect(r, Color(c_sh.r * 0.7, c_sh.g * 0.7, c_sh.b * 0.7, 0.55 * a), false, 1.0)
+	canvas.draw_rect(r, Color(c_sh.r * 0.7, c_sh.g * 0.7, c_sh.b * 0.7, 0.62 * a), false, 1.0)
 	if gold_pulse > 0.3 or is_special_rune:
 		canvas.draw_rect(r.grow(-1.0), Color(1.0, 0.86, 0.35, a * (0.95 if is_special_rune else gold_pulse)), false, 2.0)
 	_draw_tile_center(canvas, face.get_center(), sz, pal, palette_id, rune_id, alpha, is_special_rune)
+
+
+## Stil 3 "Kristal": yarı saydam cam yüzey, çapraz ışık kırılması ve parlak kenar.
+static func _draw_crystal_tile(canvas: CanvasItem, rect: Rect2, pal: Dictionary, palette_id: String, rune_id: int, alpha: float, gold_pulse: float, is_special_rune: bool) -> void:
+	var sz: float = rect.size.x
+	var r: Rect2 = rect.grow(-0.5)
+	var rad: float = sz * 0.20
+	var c_fill: Color = pal["fill"]
+	var c_hi: Color = pal["highlight"]
+	var c_sh: Color = pal["shadow"]
+	_round_rect(canvas, r, Color(c_sh.r, c_sh.g, c_sh.b, 0.88 * alpha), rad)
+	var body := r.grow(-1.8)
+	_round_rect(canvas, body, Color(c_fill.r, c_fill.g, c_fill.b, 0.78 * alpha), rad * 0.85)
+	var p0: Vector2 = body.position
+	var bsz: Vector2 = body.size
+	var glint_poly := PackedVector2Array([
+		p0 + Vector2(bsz.x * 0.08, bsz.y * 0.08),
+		p0 + Vector2(bsz.x * 0.62, bsz.y * 0.08),
+		p0 + Vector2(bsz.x * 0.22, bsz.y * 0.68),
+		p0 + Vector2(bsz.x * 0.08, bsz.y * 0.44)
+	])
+	canvas.draw_colored_polygon(glint_poly, Color(1.0, 1.0, 1.0, 0.26 * alpha))
+	var inner_c: Rect2 = body.grow(-sz * 0.14)
+	if inner_c.size.x > 4.0:
+		_round_rect(canvas, inner_c, Color(c_hi.r, c_hi.g, c_hi.b, 0.34 * alpha), rad * 0.5)
+	canvas.draw_rect(r.grow(-0.5), Color(c_hi.r, c_hi.g, c_hi.b, 0.85 * alpha), false, 1.6)
+	_draw_tile_glow(canvas, r, rad, alpha, gold_pulse, is_special_rune)
+	_draw_tile_center(canvas, r.get_center(), sz, pal, palette_id, rune_id, alpha, is_special_rune)
+
+
+## Stil 4 "Neon Rün": koyu taş gövde, parlayan neon çerçeve ve parlak rün çizgisi.
+static func _draw_neon_rune_tile(canvas: CanvasItem, rect: Rect2, pal: Dictionary, palette_id: String, rune_id: int, alpha: float, gold_pulse: float, is_special_rune: bool) -> void:
+	var sz: float = rect.size.x
+	var r: Rect2 = rect.grow(-0.5)
+	var rad: float = sz * 0.18
+	var c_hi: Color = (pal["highlight"] as Color).lightened(0.18)
+	var c_fill: Color = pal["fill"]
+	var dark_body: Color = c_fill.darkened(0.68)
+	_round_rect(canvas, r, Color(dark_body.r, dark_body.g, dark_body.b, 0.96 * alpha), rad)
+	canvas.draw_rect(r.grow(-2.0), Color(c_fill.r, c_fill.g, c_fill.b, 0.42 * alpha), false, 4.0)
+	canvas.draw_rect(r.grow(-2.0), Color(c_hi.r, c_hi.g, c_hi.b, 0.95 * alpha), false, 1.8)
+	_draw_tile_glow(canvas, r, rad, alpha, gold_pulse, is_special_rune)
+	var center: Vector2 = r.get_center()
+	if sz >= 16.0 and ThemeManager.colorblind_mode:
+		draw_colorblind_symbol(canvas, center, sz * 0.22, palette_id, alpha * 0.95)
+	elif sz >= 18.0:
+		draw_rune_glyph(canvas, center, sz * 0.24, rune_id, Color(c_hi.r, c_hi.g, c_hi.b, 0.95 * alpha))
+
+
+## Stil 5 "Altın Varak": koyu değerli taş üstünde çift altın çerçeve ve köşe yaldızı.
+static func _draw_gold_leaf_tile(canvas: CanvasItem, rect: Rect2, pal: Dictionary, palette_id: String, rune_id: int, alpha: float, gold_pulse: float, is_special_rune: bool) -> void:
+	var sz: float = rect.size.x
+	var r: Rect2 = rect.grow(-0.5)
+	var c_fill: Color = (pal["fill"] as Color).darkened(0.18)
+	var c_sh: Color = pal["shadow"]
+	var gold := Color(0.98, 0.80, 0.30, 0.92 * alpha)
+	var gold_hi := Color(1.0, 0.94, 0.65, 0.90 * alpha)
+	canvas.draw_rect(r, Color(c_sh.r, c_sh.g, c_sh.b, alpha), true)
+	canvas.draw_rect(r.grow(-2.0), Color(c_fill.r, c_fill.g, c_fill.b, alpha), true)
+	canvas.draw_rect(Rect2(r.position + Vector2(2, 2), Vector2(r.size.x - 4, r.size.y * 0.36)), Color(1, 0.96, 0.80, 0.14 * alpha), true)
+	canvas.draw_rect(r.grow(-1.0), gold, false, 2.0)
+	if sz >= 24.0:
+		canvas.draw_rect(r.grow(-5.0), Color(gold.r, gold.g, gold.b, 0.55 * alpha), false, 1.0)
+		var dot_r: float = maxf(1.3, sz * 0.045)
+		for corner in [
+			r.position + Vector2(4.0, 4.0),
+			Vector2(r.end.x - 4.0, r.position.y + 4.0),
+			Vector2(r.position.x + 4.0, r.end.y - 4.0),
+			r.end - Vector2(4.0, 4.0)
+		]:
+			canvas.draw_circle(corner, dot_r, gold_hi)
+	if gold_pulse > 0.3 or is_special_rune:
+		canvas.draw_rect(r.grow(-0.5), Color(1.0, 0.92, 0.50, alpha * (0.95 if is_special_rune else gold_pulse)), false, 2.5)
+	_draw_tile_center(canvas, r.get_center(), sz, pal, palette_id, rune_id, alpha, is_special_rune)
+
+
+## Stil 6 "Mozaik": 4 küçük antik karo + ince derz çizgisi + parlak merkez taşı.
+static func _draw_mosaic_tile(canvas: CanvasItem, rect: Rect2, pal: Dictionary, palette_id: String, rune_id: int, alpha: float, gold_pulse: float, is_special_rune: bool) -> void:
+	var sz: float = rect.size.x
+	var r: Rect2 = rect.grow(-0.5)
+	var c_fill: Color = pal["fill"]
+	var c_hi: Color = pal["highlight"]
+	var c_sh: Color = pal["shadow"]
+	canvas.draw_rect(r, Color(c_sh.r * 0.65, c_sh.g * 0.65, c_sh.b * 0.65, alpha), true)
+	var gap: float = maxf(1.5, sz * 0.055)
+	var sub_w: float = (r.size.x - gap * 3.0) * 0.5
+	var sub_h: float = (r.size.y - gap * 3.0) * 0.5
+	if sub_w > 2.0 and sub_h > 2.0:
+		var tints: Array[Color] = [
+			c_fill.lerp(c_hi, 0.28),
+			c_fill,
+			c_fill.lerp(c_sh, 0.14),
+			c_fill.lerp(c_hi, 0.14)
+		]
+		for k in range(4):
+			var gx: int = k % 2
+			var gy: int = k / 2
+			var sr := Rect2(
+				r.position + Vector2(gap + float(gx) * (sub_w + gap), gap + float(gy) * (sub_h + gap)),
+				Vector2(sub_w, sub_h)
+			)
+			var tc: Color = tints[k]
+			canvas.draw_rect(sr, Color(tc.r, tc.g, tc.b, alpha), true)
+			canvas.draw_rect(Rect2(sr.position, Vector2(sr.size.x, sr.size.y * 0.32)), Color(1, 1, 1, 0.16 * alpha), true)
+	if gold_pulse > 0.3 or is_special_rune:
+		canvas.draw_rect(r.grow(-1.0), Color(1.0, 0.86, 0.35, alpha * (0.95 if is_special_rune else gold_pulse)), false, 2.0)
+	_draw_tile_center(canvas, r.get_center(), sz, pal, palette_id, rune_id, alpha, is_special_rune)
 
 
 ## Mücevher (Macera/Günlük hedefi): altın sarısı, altıgen kesimli kristal ve küçük parıltı.

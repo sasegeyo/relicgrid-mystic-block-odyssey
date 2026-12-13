@@ -34,6 +34,7 @@ JuicyEffectsManager="*res://autoload/JuicyEffectsManager.gd"
 BoardSaveManager="*res://autoload/BoardSaveManager.gd"
 BillingManager="*res://autoload/BillingManager.gd"
 AnalyticsManager="*res://autoload/AnalyticsManager.gd"
+CloudAccountManager="*res://autoload/CloudAccountManager.gd"
 PerfProbe="*res://autoload/PerfProbe.gd"
 
 [display]

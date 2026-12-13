@@ -74,13 +74,14 @@ func _ready() -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
 		AudioManager.play_sfx("ui_click")
-		get_tree().change_scene_to_file.call_deferred("res://scenes/MainMenu.tscn")
+		ThemeManager.change_scene_smooth("res://scenes/MainMenu.tscn")
 
 
 func _process(delta: float) -> void:
+	if _arrow == null or ThemeManager.reduced_motion:
+		return
 	_time += delta
-	if _arrow != null:
-		_arrow.position = _arrow_base + Vector2(0, sin(_time * 4.0) * 6.0)
+	_arrow.position = _arrow_base + Vector2(0, sin(_time * 4.0) * 6.0)
 
 
 func _build_ui() -> void:
@@ -187,6 +188,8 @@ func _set_chapter(c: int, from_top: bool) -> void:
 	_chapter = nc
 	_rebuild_chapter()
 	await get_tree().process_frame
+	if not is_instance_valid(self) or _scroll == null or _map == null:
+		return
 	_scroll.scroll_vertical = 0 if from_top else int(_map.custom_minimum_size.y)
 	_map.queue_redraw()
 
@@ -373,7 +376,7 @@ func _draw_map() -> void:
 		var cy: float = _node_center(st).y
 		_map.draw_rect(Rect2(Vector2(0, cy - ROW_H * 0.5), Vector2(w, ROW_H + 1)), g.lightened(0.02 if st % 2 == 0 else 0.0), true)
 	if min_st == _first:
-		_map.draw_rect(Rect2(Vector2(0, _node_center(_first).y + ROW_H * 0.5 - 1), Vector2(w, BOTTOM_PAD + 4)), BIOME_GROUND[0][1 if _dark else 0], true)
+		_map.draw_rect(Rect2(Vector2(0, _node_center(_first).y + ROW_H * 0.5 - 1), Vector2(w, BOTTOM_PAD + 4)), BIOME_GROUND[_biome_idx(_first)][1 if _dark else 0], true)
 	if max_st == _last:
 		_map.draw_rect(Rect2(Vector2(0, 0), Vector2(w, TOP_PAD)), BIOME_GROUND[_biome_idx(max_st)][1 if _dark else 0], true)
 
@@ -468,7 +471,11 @@ func _scroll_to_stage(st: int) -> void:
 		_chapter = want
 		_rebuild_chapter()
 	await get_tree().process_frame
+	if not is_instance_valid(self):
+		return
 	await get_tree().process_frame
+	if not is_instance_valid(self) or _scroll == null or _map == null:
+		return
 	_layout_nodes()
 	var c: Vector2 = _node_center(clampi(st, _first, _last))
 	_scroll.scroll_vertical = int(maxf(0.0, c.y - _scroll.size.y * 0.6))

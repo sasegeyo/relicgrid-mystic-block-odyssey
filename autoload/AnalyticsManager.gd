@@ -105,20 +105,25 @@ func _ready() -> void:
 	elif has_consent_decision:
 		_pending_events.clear()
 	_save()
+	# Autoload sırasından dolayı daha önce başlayan AdManager gibi dinleyicileri güncel rıza ile senkronize et
+	if has_consent_decision:
+		consent_changed.emit(consent_granted)
 
 
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_WM_CLOSE_REQUEST:
+	if what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_WM_CLOSE_REQUEST or what == NOTIFICATION_EXIT_TREE:
 		if consent_granted:
 			total_play_seconds += get_session_seconds()
 			_session_start_msec = Time.get_ticks_msec()
 			_dirty = false
 			_flush_acc = 0.0
-			_save()
+			_save_now()
 		elif _dirty:
 			_dirty = false
 			_flush_acc = 0.0
-			_save()
+			_save_now()
+		elif _writer != null:
+			_writer.join()
 
 
 func set_consent(granted: bool, source: String = "kvkk") -> void:
@@ -200,11 +205,15 @@ func clear_telemetry_data(reset_consent: bool = false) -> void:
 	_save()
 
 
+const AsyncSaveWriter := preload("res://scripts/AsyncSaveWriter.gd")
+var _writer: RefCounted = null
 var _dirty: bool = false
 var _flush_acc: float = 0.0
 
 
 func _process(delta: float) -> void:
+	if _writer != null:
+		_writer.poll()
 	if not _dirty:
 		return
 	_flush_acc += delta
@@ -236,7 +245,7 @@ func _flush_pending_events() -> void:
 	for ev in queued:
 		if typeof(ev) == TYPE_DICTIONARY:
 			var ed: Dictionary = ev
-			log_event(str(ed.get("name", "")), ed.get("params", {}))
+			_log_event_inner(str(ed.get("name", "")), ed.get("params", {}), false)
 
 
 ## Son olaylar (sadece ad + parametre, kişisel veri yok): hata ayıklama ve testler için.
@@ -245,9 +254,14 @@ var recent_events: Array = []
 
 
 func log_event(event_name: String, params: Dictionary = {}) -> void:
-	recent_events.append({"name": event_name, "params": params.duplicate()})
-	if recent_events.size() > RECENT_MAX:
-		recent_events.pop_front()
+	_log_event_inner(event_name, params, true)
+
+
+func _log_event_inner(event_name: String, params: Dictionary, record_recent: bool) -> void:
+	if record_recent:
+		recent_events.append({"name": event_name, "params": params.duplicate()})
+		if recent_events.size() > RECENT_MAX:
+			recent_events.pop_front()
 	if not _initialized:
 		if _pending_events.size() < MAX_PENDING_EVENTS:
 			_pending_events.append({"name": event_name, "params": params.duplicate()})
@@ -370,10 +384,11 @@ func _generate_uuid() -> String:
 	]
 
 
-func _save() -> void:
-	var payload: Dictionary = {
+func _build_save_payload() -> Dictionary:
+	return {
 		"has_consent_decision": has_consent_decision,
 		"consent_granted": consent_granted,
+		"consent_source": consent_source,
 		"consent_timestamp": consent_timestamp,
 		"player_uuid": player_uuid,
 		"first_day": first_day,
@@ -385,16 +400,33 @@ func _save() -> void:
 		"stats": stats,
 		"recent_runs": recent_runs
 	}
-	SafeSave.write_json(ANALYTICS_PATH, payload)
+
+
+func _save() -> void:
+	if DisplayServer.get_name() == "headless":
+		_save_now()
+		return
+	if _writer == null:
+		_writer = AsyncSaveWriter.new()
+	_writer.write(ANALYTICS_PATH, _build_save_payload())
+
+
+func _save_now() -> void:
+	if _writer != null:
+		_writer.join()
+	SafeSave.write_json(ANALYTICS_PATH, _build_save_payload())
 
 
 func _load() -> void:
+	if _writer != null:
+		_writer.join()
 	var parsed: Variant = SafeSave.read_json(ANALYTICS_PATH)
 	if typeof(parsed) != TYPE_DICTIONARY:
 		return
 	var d: Dictionary = parsed
 	has_consent_decision = SafeSave.as_bool(d, "has_consent_decision", false)
 	consent_granted = SafeSave.as_bool(d, "consent_granted", false)
+	consent_source = SafeSave.as_str(d, "consent_source", "")
 	consent_timestamp = SafeSave.as_str(d, "consent_timestamp", "")
 	player_uuid = SafeSave.as_str(d, "player_uuid", "")
 	first_day = SafeSave.as_str(d, "first_day", "")
@@ -413,7 +445,11 @@ func _load() -> void:
 	if typeof(raw_s) == TYPE_DICTIONARY:
 		for k in stats.keys():
 			if raw_s.has(k):
-				stats[k] = raw_s[k]
+				if k in ["modes_played", "boosters_used"]:
+					if typeof(raw_s[k]) == TYPE_DICTIONARY:
+						stats[k] = raw_s[k]
+				else:
+					stats[k] = raw_s[k]
 	var raw_r: Variant = d.get("recent_runs", [])
 	if typeof(raw_r) == TYPE_ARRAY:
 		recent_runs = raw_r

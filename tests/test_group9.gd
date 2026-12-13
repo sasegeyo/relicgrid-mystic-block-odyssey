@@ -142,7 +142,8 @@ func _run() -> void:
 	await create_timer(gs.SAVE_RETRY_SEC + 0.6).timeout
 	await _frames(2)
 	_assert(gs.last_save_ok and not gs._save_queued, "Kayıt hatası: GameState kendiliğinden yeniden denedi ve yazdı")
-	var disk: Variant = JSON.parse_string(FileAccess.get_file_as_string(gs.SAVE_PATH))
+	var SafeSaveCls9 = load("res://scripts/SafeSave.gd")
+	var disk: Variant = SafeSaveCls9.read_json(gs.SAVE_PATH)
 	_assert(disk is Dictionary and int(disk.get("coins", -1)) == target_coins, "Kayıt hatası: diskteki altın güncel (%s)" % str(disk.get("coins", -1) if disk is Dictionary else "?"))
 
 	for pair in [[bp, "BattlePass"], [dq, "DailyQuests"], [adm, "AdManager"]]:

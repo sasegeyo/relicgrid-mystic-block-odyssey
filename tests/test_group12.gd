@@ -126,14 +126,15 @@ func _run() -> void:
 	var coins0: int = gs.coins
 	var tx: String = adm.begin_wheel_reward(coin_idx)
 	_assert(tx != "" and str(adm.pending_wheel.get("tx", "")) == tx, "Çark: sonuç açılışta kaydedildi")
-	var disk: Variant = JSON.parse_string(FileAccess.get_file_as_string(adm.SAVE_PATH))
+	var SafeSaveCls = load("res://scripts/SafeSave.gd")
+	var disk: Variant = SafeSaveCls.read_json(adm.SAVE_PATH)
 	_assert(typeof(disk) == TYPE_DICTIONARY and str((disk as Dictionary).get("pending_wheel", {}).get("tx", "")) == tx, "Çark: bekleyen ödül hemen diske yazıldı")
 	# Uygulama kapandı, yeniden açıldı
 	adm._load()
 	adm._pending_notices.clear()
 	adm._grant_pending_wheel()
 	var gained: int = gs.coins - coins0
-	_assert(gained >= 50, "Çark: kapanıştan sonra ödül verildi (+%d)" % gained)
+	_assert(gained >= 10, "Çark: kapanıştan sonra ödül verildi (+%d)" % gained)
 	_assert(adm.pending_wheel.is_empty() and adm._pending_notices.size() == 1, "Çark: bekleyen kayıt temizlendi, oyuncuya bildirildi")
 	gs.apply_reward_once(tx, GiftWheelCls.reward_of(GiftWheelCls.segment(coin_idx)))
 	_assert(gs.coins - coins0 == gained, "Çark: aynı ödül ikinci kez verilmedi")

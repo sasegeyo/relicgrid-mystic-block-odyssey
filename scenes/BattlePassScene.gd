@@ -62,7 +62,6 @@ func _input(event: InputEvent) -> void:
 			_scroll_drag_moved = true
 
 var _time_acc: float = 0.0
-var _claimable_nodes: Array = []   # [{btn: Button, base_y: float, phase: float}]
 var _card_overlays: Array = []     # [{ov: Control, y: float}]
 var _free_btns: Dictionary = {}    # {tier: Button}
 var _prem_btns: Dictionary = {}    # {tier: Button}
@@ -130,28 +129,27 @@ func _safe_load_tex(path: String) -> Texture2D:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
 		AudioManager.play_ui_click()
-		get_tree().change_scene_to_file.call_deferred("res://scenes/MainMenu.tscn")
+		ThemeManager.change_scene_smooth("res://scenes/MainMenu.tscn")
 
 
 func _process(delta: float) -> void:
+	if _scroll == null or not is_instance_valid(_scroll):
+		return
+	var scrolled: bool = _scroll.scroll_vertical != _last_drawn_scroll
+	if scrolled:
+		_last_drawn_scroll = _scroll.scroll_vertical
+	if _scroll.scroll_vertical != _last_synced_scroll:
+		_sync_visible_cards()
+	if ThemeManager.reduced_motion and not scrolled:
+		return
 	_time_acc += delta
-	# Taş duvar ve XP çubuğu sabittir: her kare değil, sadece değişince çizilir.
-	# Yavaş süs animasyonları (sarmaşık nabzı, kart parıltısı) saniyede 30 kez
-	# yenilenir; kaydırırken anında. Telefonda pili ve ısınmayı azaltır.
-	var scrolled: bool = _scroll != null and _scroll.scroll_vertical != _last_drawn_scroll
 	_deco_acc += delta
 	var deco_tick: bool = scrolled or _deco_acc >= DECO_FRAME_SEC
-	if scrolled and _scroll != null:
-		_last_drawn_scroll = _scroll.scroll_vertical
-	if _scroll != null and _scroll.scroll_vertical != _last_synced_scroll:
-		_sync_visible_cards()
 	if not deco_tick:
 		return
 	_deco_acc = 0.0
 	if _track_canvas != null and is_instance_valid(_track_canvas):
 		_track_canvas.queue_redraw()
-	if _premium_btn != null and is_instance_valid(_premium_btn) and _premium_btn.get_child_count() > 0:
-		(_premium_btn.get_child(0) as Control).queue_redraw()
 
 	var vis_top: float = float(_scroll.scroll_vertical) - 180.0
 	var vis_bot: float = float(_scroll.scroll_vertical) + _scroll.size.y + 180.0
@@ -162,8 +160,6 @@ func _process(delta: float) -> void:
 			var ov: Control = entry["ov"]
 			if is_instance_valid(ov):
 				ov.queue_redraw()
-
-	pass
 
 func _build_ui() -> void:
 	var main_vbox: VBoxContainer = $SafeMargin/MainVBox
@@ -469,7 +465,6 @@ func _get_tier_knot(t: int) -> Vector2:
 
 
 func _rebuild_track_nodes() -> void:
-	_claimable_nodes.clear()
 	_card_overlays.clear()
 	_free_btns.clear()
 	_prem_btns.clear()
@@ -543,19 +538,6 @@ func _sync_visible_cards(force: bool = false) -> void:
 	_card_overlays = alive
 	if added or force:
 		_layout_track_nodes()
-	else:
-		_rebuild_claimable_list()
-
-
-func _rebuild_claimable_list() -> void:
-	_claimable_nodes.clear()
-	for t in _free_btns.keys():
-		var fb: Button = _free_btns[t]
-		if is_instance_valid(fb) and not fb.is_queued_for_deletion() and BattlePass.can_claim(int(t), false):
-			_claimable_nodes.append({"btn": fb, "base_y": fb.position.y, "phase": float(t) * 0.6})
-		var pb: Button = _prem_btns.get(t, null)
-		if pb != null and is_instance_valid(pb) and not pb.is_queued_for_deletion() and BattlePass.can_claim(int(t), true):
-			_claimable_nodes.append({"btn": pb, "base_y": pb.position.y, "phase": float(t) * 0.6 + 1.4})
 
 
 func _layout_track_nodes() -> void:
@@ -567,7 +549,6 @@ func _layout_track_nodes() -> void:
 	if _summit_lbl != null and is_instance_valid(_summit_lbl):
 		_summit_lbl.position = Vector2((w - _summit_lbl.size.x) * 0.5, 22.0)
 
-	_claimable_nodes.clear()
 	for t in _free_btns.keys():
 		var knot: Vector2 = _get_tier_knot(int(t))
 		var free_btn: Button = _free_btns.get(t, null)
@@ -576,14 +557,10 @@ func _layout_track_nodes() -> void:
 		if free_btn != null and is_instance_valid(free_btn):
 			free_btn.size = Vector2(card_w, CARD_H)
 			free_btn.position = Vector2(6.0, knot.y - CARD_H * 0.5)
-			if BattlePass.can_claim(t, false):
-				_claimable_nodes.append({"btn": free_btn, "base_y": free_btn.position.y, "phase": float(t) * 0.6})
 
 		if prem_btn != null and is_instance_valid(prem_btn):
 			prem_btn.size = Vector2(card_w, CARD_H)
 			prem_btn.position = Vector2(w - card_w - 6.0, knot.y - CARD_H * 0.5)
-			if BattlePass.can_claim(t, true):
-				_claimable_nodes.append({"btn": prem_btn, "base_y": prem_btn.position.y, "phase": float(t) * 0.6 + 1.4})
 
 
 func _create_reward_card(t: int, is_premium_track: bool) -> Button:
@@ -689,10 +666,12 @@ func _create_reward_card(t: int, is_premium_track: bool) -> Button:
 			return
 		if BattlePass.can_claim(t, is_premium_track):
 			var spawn_pos: Vector2 = btn.global_position + btn.size * 0.5
+			var rew_type: String = str(BattlePass.get_reward(t, is_premium_track).get("type", ""))
 			if BattlePass.claim(t, is_premium_track):
 				AudioManager.play_purchase()
 				_spawn_claim_pop("+" + label, spawn_pos)
-				ThemeManager.spawn_flying_coins(spawn_pos, Vector2(620.0, 56.0), 5)
+				if rew_type == "coins":
+					ThemeManager.spawn_flying_coins(spawn_pos, Vector2(360.0, 70.0), 5)
 		elif BattlePass.is_claimed(t, is_premium_track):
 			AudioManager.play_ui_click()
 		elif is_premium_track and not BattlePass.premium:

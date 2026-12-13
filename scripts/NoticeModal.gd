@@ -18,6 +18,7 @@ var countdown: int = 0
 
 var _primary_btn: Button
 var _time_left: float = 0.0
+var _last_shown_sec: int = -1
 var _done: bool = false
 
 
@@ -42,7 +43,9 @@ func _process(delta: float) -> void:
 	if countdown <= 0 or _done:
 		return
 	_time_left -= delta
-	_refresh_primary()
+	var cur_sec: int = maxi(0, int(ceil(_time_left)))
+	if cur_sec != _last_shown_sec:
+		_refresh_primary()
 	if _time_left <= 0.0:
 		_on_primary()
 
@@ -52,7 +55,8 @@ func _refresh_primary() -> void:
 		return
 	var t: String = ThemeManager.localize(primary_text)
 	if countdown > 0:
-		t += " (%d)" % maxi(0, int(ceil(_time_left)))
+		_last_shown_sec = maxi(0, int(ceil(_time_left)))
+		t += " (%d)" % _last_shown_sec
 	_primary_btn.text = t
 
 
@@ -69,6 +73,7 @@ func _build() -> void:
 	var dialog := ThemeManager.make_card_panel(true, 28, 26)
 	dialog.custom_minimum_size = Vector2(600, 0)
 	center.add_child(dialog)
+	ThemeManager.animate_modal_open(dialog, bg)
 
 	var vb := VBoxContainer.new()
 	vb.alignment = BoxContainer.ALIGNMENT_CENTER

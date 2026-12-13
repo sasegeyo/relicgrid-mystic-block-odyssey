@@ -27,6 +27,16 @@ const SKU_STARTER_PACK: String = "relicgrid_starter_pack"
 const STARTER_PACK_PRICE_LABEL: String = "₺49,99"
 
 ## Sezonluk Premium Pass (28 günlük) tüketilebilir olmalı ki sonraki sezonda tekrar alınabilsin.
+const VALID_SKUS: Array[String] = [
+	SKU_NO_ADS,
+	SKU_VIP,
+	SKU_PREMIUM_PASS,
+	SKU_COINS_500,
+	SKU_COINS_1500,
+	SKU_COINS_5000,
+	SKU_STARTER_PACK
+]
+
 const CONSUMABLE_SKUS: Array[String] = [
 	SKU_PREMIUM_PASS,
 	SKU_COINS_500,
@@ -80,6 +90,12 @@ func get_formatted_price(sku: String, fallback: String = "AL") -> String:
 
 
 func purchase_product(sku: String, on_done: Callable) -> void:
+	# Bilinmeyen / sahte SKU enjeksiyonunu reddet
+	if not VALID_SKUS.has(sku):
+		purchase_completed.emit(sku, false)
+		if on_done.is_valid():
+			on_done.call(false)
+		return
 	# Premium sezon kartı zaten açıksa tekrar satma / boşa tüketme
 	if sku == SKU_PREMIUM_PASS and BattlePass.premium:
 		purchase_completed.emit(sku, false)
@@ -145,7 +161,15 @@ func _on_purchases_updated(purchases: Array) -> void:
 		var sku: String = str(p.get("sku", ""))
 		var token: String = str(p.get("purchase_token", ""))
 		var state: int = int(p.get("purchase_state", 0))
+		if state == 2: # PENDING (ödeme onayı bekleniyor — bekleyen callback'i serbest bırak)
+			_finish_callback(sku, false)
+			continue
 		if state != 1: # PURCHASED
+			continue
+		# Güvenlik: geçersiz SKU veya boş purchase_token ile ücretsiz kredi açılmasını engelle
+		if not VALID_SKUS.has(sku) or token == "":
+			push_warning("BillingManager: geçersiz SKU veya boş jeton reddedildi (%s)" % sku)
+			_finish_callback(sku, false)
 			continue
 		# Kalıcı jeton kontrolü: uygulama yeniden açılınca aynı alım iki kez işlenmez.
 		var already_processed: bool = (token != "" and (_processed_tokens.has(token) or (_backend != null and _backend.has_processed_token(token))))
@@ -196,6 +220,9 @@ func _grant_entitlement(sku: String) -> void:
 	_grant_entitlement_inner(sku)
 	GameState.save_game_now()
 	BattlePass._save_now()
+	var cam: Node = get_node_or_null("/root/CloudAccountManager")
+	if cam != null and bool(cam.get("is_signed_in")) and not bool(cam.get("is_busy")):
+		cam.call("upload_progress_now")
 
 
 func _grant_entitlement_inner(sku: String) -> void:

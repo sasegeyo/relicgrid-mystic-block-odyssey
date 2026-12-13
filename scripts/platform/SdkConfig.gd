@@ -46,6 +46,16 @@ static func is_ump_enabled() -> bool:
 	return bool(cfg.get("ump_enabled", true))
 
 
+static func is_play_games_enabled() -> bool:
+	var cfg: Dictionary = load_config()
+	return bool(cfg.get("play_games_enabled", true))
+
+
+static func get_play_games_app_id() -> String:
+	var cfg: Dictionary = load_config()
+	return str(cfg.get("play_games_app_id", "")).strip_edges()
+
+
 static func get_privacy_policy_url() -> String:
 	var cfg: Dictionary = load_config()
 	return str(cfg.get("privacy_policy_url", "")).strip_edges()

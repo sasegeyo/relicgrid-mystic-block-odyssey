@@ -5,24 +5,49 @@ extends Control
 signal closed
 
 var _privacy_overlay: ColorRect = null
+var _conflict_overlay: ColorRect = null
+var _cloud_status_lbl: Label = null
+var _closed_once: bool = false
 
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	z_index = 42
+	if CloudAccountManager != null:
+		if not CloudAccountManager.sign_in_changed.is_connected(_on_cloud_sign_in_changed):
+			CloudAccountManager.sign_in_changed.connect(_on_cloud_sign_in_changed)
+		if not CloudAccountManager.sync_completed.is_connected(_on_cloud_sync_completed):
+			CloudAccountManager.sync_completed.connect(_on_cloud_sync_completed)
+		if not CloudAccountManager.conflict_detected.is_connected(_on_cloud_conflict):
+			CloudAccountManager.conflict_detected.connect(_on_cloud_conflict)
 	_build_ui()
+
+
+func _exit_tree() -> void:
+	if CloudAccountManager != null:
+		if CloudAccountManager.sign_in_changed.is_connected(_on_cloud_sign_in_changed):
+			CloudAccountManager.sign_in_changed.disconnect(_on_cloud_sign_in_changed)
+		if CloudAccountManager.sync_completed.is_connected(_on_cloud_sync_completed):
+			CloudAccountManager.sync_completed.disconnect(_on_cloud_sync_completed)
+		if CloudAccountManager.conflict_detected.is_connected(_on_cloud_conflict):
+			CloudAccountManager.conflict_detected.disconnect(_on_cloud_conflict)
 
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
-		if _privacy_overlay != null and is_instance_valid(_privacy_overlay) and _privacy_overlay.visible:
+		if _conflict_overlay != null and is_instance_valid(_conflict_overlay) and _conflict_overlay.visible:
+			_conflict_overlay.visible = false
+		elif _privacy_overlay != null and is_instance_valid(_privacy_overlay) and _privacy_overlay.visible:
 			_privacy_overlay.visible = false
 		else:
 			_close_panel()
 
 
 func _close_panel() -> void:
+	if _closed_once:
+		return
+	_closed_once = true
 	AudioManager.play_ui_click()
 	closed.emit()
 	queue_free()
@@ -65,21 +90,26 @@ func _build_ui() -> void:
 	vb.add_child(header)
 	seq_items.append(header)
 
-	# 1) Oyuncu Adı (Lig & Klan profili)
+	# 1) Oyuncu Adı (Ayda 1 değiştirilebilir, benzersiz #kod, hakaret/yetkili korumalı)
 	var name_card := _make_inset_box()
 	var name_vb := VBoxContainer.new()
-	name_vb.add_theme_constant_override("separation", 10)
-	name_vb.add_child(ThemeManager.make_label(ThemeManager.t("player_name"), 18, "text_dim"))
+	name_vb.add_theme_constant_override("separation", 8)
+	var name_head := HBoxContainer.new()
+	var nh_lbl := ThemeManager.make_label(ThemeManager.t("player_name"), 18, "text_dim")
+	nh_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	name_head.add_child(nh_lbl)
+	name_head.add_child(ThemeManager.make_label(GameState.get_player_tag(), 17, "gold_light"))
+	name_vb.add_child(name_head)
 
 	var name_hb := HBoxContainer.new()
 	name_hb.add_theme_constant_override("separation", 10)
 	var name_edit := LineEdit.new()
-	# Varsayılan isim oyuncunun dilinde görünsün (kaydedilen değer değişmez, oyuncu yazarsa onunki kalır).
 	name_edit.text = ThemeManager.localize(GameState.player_callsign) if GameState.player_callsign == "Mistik Mimar" else GameState.player_callsign
-	name_edit.max_length = 18
+	name_edit.max_length = 16
 	name_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	name_edit.custom_minimum_size = Vector2(0, 62)
 	name_edit.add_theme_font_size_override("font_size", 24)
+	name_edit.add_theme_color_override("font_color", ThemeManager.get_color("text_main"))
 	var le_sb := StyleBoxFlat.new()
 	le_sb.bg_color = ThemeManager.get_color("bg_deep")
 	le_sb.border_color = ThemeManager.get_color("border_stone")
@@ -91,25 +121,46 @@ func _build_ui() -> void:
 	var le_focus: StyleBoxFlat = le_sb.duplicate()
 	le_focus.border_color = ThemeManager.get_color("border_gold")
 	name_edit.add_theme_stylebox_override("focus", le_focus)
+	var days_left_name: int = GameState.days_until_name_change()
+	name_edit.editable = (days_left_name <= 0)
 	name_hb.add_child(name_edit)
 
-	var save_btn := ThemeManager.make_button(ThemeManager.t("save"), 20, "emerald", 14)
+	var name_feedback := ThemeManager.make_label(
+		(ThemeManager.localize("İsmini %d gün sonra değiştirebilirsin.") % days_left_name) if days_left_name > 0 else ThemeManager.localize("Ayda 1 kez değiştirilebilir."),
+		14, "text_dim"
+	)
+	name_feedback.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+
+	var save_btn := ThemeManager.make_button(ThemeManager.t("save"), 20, "emerald" if days_left_name <= 0 else "stone", 14)
 	save_btn.custom_minimum_size = Vector2(142, 62)
+	save_btn.disabled = (days_left_name > 0)
 	save_btn.pressed.connect(func() -> void:
-		var clean: String = name_edit.text.strip_edges()
-		if clean.length() >= 2:
-			GameState.player_callsign = clean
-			GameState.save_game()
+		var res: Dictionary = GameState.validate_and_set_callsign(name_edit.text)
+		if bool(res.get("ok", false)):
 			AudioManager.play_purchase()
 			save_btn.text = ThemeManager.t("saved")
+			save_btn.disabled = true
+			name_edit.editable = false
+			name_feedback.text = ThemeManager.localize("İsmini %d gün sonra değiştirebilirsin.") % GameState.NAME_CHANGE_COOLDOWN_DAYS
+			name_feedback.add_theme_color_override("font_color", Color("#34D399"))
 		else:
 			AudioManager.play_invalid()
+			var err_t: String = str(res.get("error", ""))
+			var dl: int = int(res.get("days_left", 0))
+			name_feedback.text = (ThemeManager.localize(err_t) % dl) if dl > 0 else ThemeManager.localize(err_t)
+			name_feedback.add_theme_color_override("font_color", Color("#F87171"))
 	)
 	name_hb.add_child(save_btn)
 	name_vb.add_child(name_hb)
+	name_vb.add_child(name_feedback)
 	name_card.add_child(name_vb)
 	vb.add_child(name_card)
 	seq_items.append(name_card)
+
+	# 1b) Google Play Oyunlar · Bulut Kayıt Hesabı
+	var cloud_card := _make_cloud_account_card()
+	vb.add_child(cloud_card)
+	seq_items.append(cloud_card)
 
 	# 2) Açılır Akordeon: SES & OYNANIŞ
 	var prefs_open: Array = [false]
@@ -130,10 +181,10 @@ func _build_ui() -> void:
 	)
 	prefs_vb.add_child(mus_btn)
 
-	var snd_btn := _make_toggle_row(ThemeManager.t("sfx"), not AudioManager.sound_muted)
+	var snd_btn := _make_toggle_row(ThemeManager.localize("BLOK KOYMA EFEKTLERİ"), not AudioManager.block_sfx_muted)
 	snd_btn.pressed.connect(func() -> void:
-		AudioManager.toggle_sound()
-		_update_toggle_row(snd_btn, ThemeManager.t("sfx"), not AudioManager.sound_muted)
+		AudioManager.toggle_block_sfx()
+		_update_toggle_row(snd_btn, ThemeManager.localize("BLOK KOYMA EFEKTLERİ"), not AudioManager.block_sfx_muted)
 	)
 	prefs_vb.add_child(snd_btn)
 
@@ -177,15 +228,6 @@ func _build_ui() -> void:
 	prefs_drawer.add_child(prefs_vb)
 	vb.add_child(prefs_drawer)
 
-	prefs_btn.pressed.connect(func() -> void:
-		AudioManager.play_ui_click()
-		prefs_open[0] = not bool(prefs_open[0])
-		prefs_drawer.visible = bool(prefs_open[0])
-		prefs_btn.text = ThemeManager.t("audio_and_play") + ("   ▴" if bool(prefs_open[0]) else "   ▾")
-		if bool(prefs_open[0]):
-			_animate_sequence(prefs_vb.get_children())
-	)
-
 	# 3) Dil Seçimi (Top 10 Mobil Oyun Dili — açılır 2 sütunlu seçici)
 	var lang_open: Array = [false]
 	var lang_btn := ThemeManager.make_button("%s   ·   %s   ▾" % [ThemeManager.t("language"), ThemeManager.t("lang_name")], 24, "gold", 18)
@@ -218,6 +260,18 @@ func _build_ui() -> void:
 	lang_drawer.add_child(lang_grid)
 	vb.add_child(lang_drawer)
 
+	prefs_btn.pressed.connect(func() -> void:
+		AudioManager.play_ui_click()
+		prefs_open[0] = not bool(prefs_open[0])
+		prefs_drawer.visible = bool(prefs_open[0])
+		prefs_btn.text = ThemeManager.t("audio_and_play") + ("   ▴" if bool(prefs_open[0]) else "   ▾")
+		if bool(prefs_open[0]):
+			lang_open[0] = false
+			lang_drawer.visible = false
+			lang_btn.text = "%s   ·   %s   ▾" % [ThemeManager.t("language"), ThemeManager.t("lang_name")]
+			_animate_sequence(prefs_vb.get_children())
+	)
+
 	lang_btn.pressed.connect(func() -> void:
 		AudioManager.play_ui_click()
 		lang_open[0] = not bool(lang_open[0])
@@ -241,6 +295,185 @@ func _build_ui() -> void:
 	seq_items.append(priv_btn)
 
 	_animate_sequence(seq_items)
+
+
+func _rebuild_in_place() -> void:
+	for ch in get_children():
+		remove_child(ch)
+		ch.queue_free()
+	_privacy_overlay = null
+	_conflict_overlay = null
+	_cloud_status_lbl = null
+	_build_ui()
+
+
+func _on_cloud_sign_in_changed(_signed_in: bool) -> void:
+	_rebuild_in_place.call_deferred()
+
+
+func _on_cloud_sync_completed(ok: bool, message: String) -> void:
+	if _cloud_status_lbl != null and is_instance_valid(_cloud_status_lbl):
+		_cloud_status_lbl.text = ThemeManager.localize(message)
+		_cloud_status_lbl.add_theme_color_override("font_color", Color("#34D399") if ok else Color("#F87171"))
+	if ok:
+		AudioManager.play_purchase()
+		_rebuild_in_place.call_deferred()
+	else:
+		AudioManager.play_invalid()
+
+
+func _on_cloud_conflict(local_sum: Dictionary, cloud_sum: Dictionary) -> void:
+	_show_conflict_modal(local_sum, cloud_sum)
+
+
+func _make_cloud_account_card() -> PanelContainer:
+	var card := _make_inset_box()
+	var cvb := VBoxContainer.new()
+	cvb.add_theme_constant_override("separation", 8)
+
+	var head := HBoxContainer.new()
+	var title_lbl := ThemeManager.make_label(ThemeManager.localize("GOOGLE PLAY OYUNLAR · BULUT KAYIT"), 16, "gold_light")
+	title_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(title_lbl)
+
+	var mode_tag: String = ""
+	if CloudAccountManager.get_backend_mode() == "debug_sim":
+		mode_tag = " (" + ThemeManager.localize("Test") + ")"
+	var badge_txt: String = (ThemeManager.localize("BAĞLI") + mode_tag) if CloudAccountManager.is_signed_in else ThemeManager.localize("BAĞLI DEĞİL")
+	var badge_lbl := ThemeManager.make_label(badge_txt, 14, "emerald_light" if CloudAccountManager.is_signed_in else "text_dim")
+	head.add_child(badge_lbl)
+	cvb.add_child(head)
+
+	if not CloudAccountManager.is_signed_in:
+		var info := ThemeManager.make_label(
+			ThemeManager.localize("İlerlemeni Google Play Oyunlar hesabına yedekle, başka cihazda kaldığın yerden devam et."),
+			15, "text_dim"
+		)
+		info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		cvb.add_child(info)
+
+		var connect_btn := ThemeManager.make_button(ThemeManager.localize("GOOGLE PLAY OYUNLAR İLE BAĞLAN"), 19, "emerald", 14)
+		connect_btn.custom_minimum_size = Vector2(0, 62)
+		connect_btn.pressed.connect(func() -> void:
+			AudioManager.play_ui_click()
+			CloudAccountManager.sign_in_google_play()
+		)
+		cvb.add_child(connect_btn)
+	else:
+		var sub := ThemeManager.make_label(
+			"%s  ·  %s: %s" % [
+				CloudAccountManager.display_name,
+				ThemeManager.localize("Son yedek"),
+				CloudAccountManager.get_last_sync_label()
+			],
+			15, "text_main"
+		)
+		sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		cvb.add_child(sub)
+
+		var btn_row := HBoxContainer.new()
+		btn_row.add_theme_constant_override("separation", 8)
+
+		var up_btn := ThemeManager.make_button(ThemeManager.localize("BULUTA YEDEKLE"), 16, "emerald", 12)
+		up_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		up_btn.custom_minimum_size = Vector2(0, 52)
+		up_btn.pressed.connect(func() -> void:
+			AudioManager.play_ui_click()
+			CloudAccountManager.upload_progress_now()
+		)
+		btn_row.add_child(up_btn)
+
+		var down_btn := ThemeManager.make_button(ThemeManager.localize("BULUTTAN YÜKLE"), 16, "gold", 12)
+		down_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		down_btn.custom_minimum_size = Vector2(0, 52)
+		down_btn.pressed.connect(func() -> void:
+			AudioManager.play_ui_click()
+			CloudAccountManager.pull_progress_now()
+		)
+		btn_row.add_child(down_btn)
+
+		var out_btn := ThemeManager.make_button(ThemeManager.localize("ÇIKIŞ"), 16, "stone", 12)
+		out_btn.custom_minimum_size = Vector2(96, 52)
+		out_btn.pressed.connect(func() -> void:
+			AudioManager.play_ui_click()
+			CloudAccountManager.sign_out()
+		)
+		btn_row.add_child(out_btn)
+		cvb.add_child(btn_row)
+
+	_cloud_status_lbl = ThemeManager.make_label(
+		ThemeManager.localize(CloudAccountManager.last_status_message) if CloudAccountManager.last_status_message != "" else "",
+		14, "text_dim"
+	)
+	_cloud_status_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_cloud_status_lbl.visible = (_cloud_status_lbl.text != "")
+	cvb.add_child(_cloud_status_lbl)
+
+	card.add_child(cvb)
+	return card
+
+
+func _show_conflict_modal(local_sum: Dictionary, cloud_sum: Dictionary) -> void:
+	if _conflict_overlay != null and is_instance_valid(_conflict_overlay):
+		_conflict_overlay.queue_free()
+	_conflict_overlay = ColorRect.new()
+	_conflict_overlay.color = Color(0.01, 0.03, 0.02, 0.94)
+	_conflict_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_conflict_overlay.z_index = 48
+
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_conflict_overlay.add_child(center)
+
+	var card := ThemeManager.make_card_panel(true, 26, 24)
+	card.custom_minimum_size = Vector2(620, 0)
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 14)
+
+	vb.add_child(ThemeManager.make_title(ThemeManager.localize("BULUT KAYDI SEÇİMİ"), 30, "gold_light", true))
+	var desc := ThemeManager.make_label(
+		ThemeManager.localize("Bu cihazda ve bulutta farklı ilerlemeler bulundu. Hangisiyle devam etmek istersin? (VIP ve reklamsız hakların her iki durumda da korunur.)"),
+		17, "text_main"
+	)
+	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	vb.add_child(desc)
+
+	var local_txt: String = "%s\n%s %d  ·  %d %s  ·  %s: %d" % [
+		ThemeManager.localize("BU CİHAZ"),
+		ThemeManager.localize("Bölüm"), int(local_sum.get("unlocked_stage", 1)),
+		int(local_sum.get("coins", 0)), ThemeManager.localize("Altın"),
+		ThemeManager.localize("Rekor"), int(local_sum.get("best_endless", 0))
+	]
+	var cloud_txt: String = "%s\n%s %d  ·  %d %s  ·  %s: %d" % [
+		ThemeManager.localize("BULUT KAYDI"),
+		ThemeManager.localize("Bölüm"), int(cloud_sum.get("unlocked_stage", 1)),
+		int(cloud_sum.get("coins", 0)), ThemeManager.localize("Altın"),
+		ThemeManager.localize("Rekor"), int(cloud_sum.get("best_endless", 0))
+	]
+
+	var local_btn := ThemeManager.make_button(local_txt, 18, "stone", 16)
+	local_btn.custom_minimum_size = Vector2(0, 86)
+	local_btn.pressed.connect(func() -> void:
+		AudioManager.play_ui_click()
+		_conflict_overlay.queue_free()
+		_conflict_overlay = null
+		CloudAccountManager.resolve_conflict("local")
+	)
+	vb.add_child(local_btn)
+
+	var cloud_btn := ThemeManager.make_button(cloud_txt, 18, "emerald", 16)
+	cloud_btn.custom_minimum_size = Vector2(0, 86)
+	cloud_btn.pressed.connect(func() -> void:
+		AudioManager.play_ui_click()
+		_conflict_overlay.queue_free()
+		_conflict_overlay = null
+		CloudAccountManager.resolve_conflict("cloud")
+	)
+	vb.add_child(cloud_btn)
+
+	card.add_child(vb)
+	center.add_child(card)
+	add_child(_conflict_overlay)
 
 
 func _show_privacy_modal() -> void:

@@ -87,7 +87,7 @@ Bunlar önerilerdir. **Onay gelmeden uygulanmaz.** Ayrıntı ve ölçümler `doc
 | B1 | Reklam gelmeyince (no-fill) hediye ekranı bir sonraki tepside yine soruluyor | Baskı sıfırlanmıyor | Reklam gelmediğinde de baskı sıfırlansın |
 | B2 | 8. günden sonra reklam sıklığı yaklaşık 2,3 dakikada bir | Eşik 250, `ad_freq` B kolu 0,8 | Eşik 280, B kolu 1,1 |
 | B3 | `gift_intro` B kolunda geri sayım 3 saniye | A: 5 sn, B: 3 sn | B de en az 5 saniye (AdMob için güvenli) |
-| B4 | Altın birikiyor | Satır başına 2 altın, tavan taşması 30, küçük paket 1200 | Satır başına 1, taşma 15–20, küçük paket 1500 |
+| B4 | ~~Altın birikiyor~~ | **Uygulandı (13 Ara 2026, sahip onayı):** 1–2 satır 0, 3+ satır +1, sonsuz tavan 20, Macera `3+2*yıldız`, Günlük 10, taşma 5, görevler 2–10, Sezon Kartı ücretsiz 5–30 / 100–250 & premium 15–65 / 300–500, Günlük Çark (5–35) eklendi, VIP Çarkı (60–400, ~4,4× değer + VIP özel animasyonları) | Pazar paketlerini (1200/4000/12000) ve VIP ayrıcalığını anlamlı kılar |
 | B5 | Başlangıç paketinde sabit "₺49,99" yazısı | Play'den fiyat gelmese de yazıyor | Gerçek fiyat gelene kadar düğme gizlensin |
 | B6 | Çarktaki altın ödülüne gelir bonusu ekleniyor | Çark yazandan biraz fazla altın veriyor (`GiftWheel.reward_of` `coins_apply_bonus` vermiyor) | Ya çarkta toplam yazsın ya bonus eklenmesin |
 | B7 | İlk 140 Macera bölümünde yıldız almak kolay | `LevelGenerator.PAR_SLACK_EARLY = 1.3` | Biraz sıkılaştırmak (Günlük'e dokunmadan) |

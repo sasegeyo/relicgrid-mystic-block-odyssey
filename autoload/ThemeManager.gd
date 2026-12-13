@@ -1398,17 +1398,25 @@ func attach_press_tween(btn: Button) -> void:
 	btn.button_down.connect(func() -> void:
 		if btn.disabled or not btn.is_inside_tree() or reduced_motion:
 			return
+		var prev_tw: Variant = btn.get_meta("_press_tw", null)
+		if prev_tw is Tween and (prev_tw as Tween).is_valid():
+			(prev_tw as Tween).kill()
 		# Fiziksel 3B tuş hissi: alt gölge dudağına doğru hafifçe çöker
 		btn.pivot_offset = Vector2(btn.size.x * 0.5, btn.size.y * 0.82)
 		var tw := btn.create_tween()
+		btn.set_meta("_press_tw", tw)
 		tw.tween_property(btn, "scale", Vector2(0.96, 0.92), 0.055).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	)
 	btn.button_up.connect(func() -> void:
 		if not btn.is_inside_tree() or reduced_motion:
 			btn.scale = Vector2.ONE
 			return
+		var prev_tw: Variant = btn.get_meta("_press_tw", null)
+		if prev_tw is Tween and (prev_tw as Tween).is_valid():
+			(prev_tw as Tween).kill()
 		btn.pivot_offset = Vector2(btn.size.x * 0.5, btn.size.y * 0.82)
 		var tw := btn.create_tween()
+		btn.set_meta("_press_tw", tw)
 		tw.tween_property(btn, "scale", Vector2.ONE, 0.13).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	)
 
@@ -1548,7 +1556,7 @@ func animate_modal_open(dialog: Control, backdrop: Control = null) -> void:
 ## Sahne geçişlerinde sert ekran kesmesi yerine 0.25s yumuşak kararma/açılma geçişi.
 func change_scene_smooth(scene_path: String) -> void:
 	if DisplayServer.get_name() == "headless" or reduced_motion:
-		get_tree().change_scene_to_file(scene_path)
+		get_tree().change_scene_to_file.call_deferred(scene_path)
 		return
 	if _transitioning:
 		return
@@ -1567,7 +1575,7 @@ func change_scene_smooth(scene_path: String) -> void:
 	var tw := create_tween()
 	tw.tween_property(_transition_rect, "modulate:a", 1.0, 0.10).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 	tw.tween_callback(func() -> void:
-		get_tree().change_scene_to_file(scene_path)
+		get_tree().change_scene_to_file.call_deferred(scene_path)
 	)
 	tw.tween_interval(0.03)
 	tw.tween_property(_transition_rect, "modulate:a", 0.0, 0.14).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
@@ -1585,7 +1593,11 @@ func animate_number(lbl: Label, from_val: int, to_val: int, dur: float = 0.35) -
 	if from_val == to_val or DisplayServer.get_name() == "headless" or reduced_motion or not lbl.is_inside_tree():
 		lbl.text = str(to_val)
 		return
+	var prev_tw: Variant = lbl.get_meta("_num_tw", null)
+	if prev_tw is Tween and (prev_tw as Tween).is_valid():
+		(prev_tw as Tween).kill()
 	var tw := lbl.create_tween()
+	lbl.set_meta("_num_tw", tw)
 	tw.tween_method(func(v: float) -> void:
 		if is_instance_valid(lbl):
 			lbl.text = str(int(round(v)))

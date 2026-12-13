@@ -110,7 +110,7 @@ jobs:
           apk="$RUNNER_TEMP/apk/RelicGrid-debug.apk"
           godot --headless --path . --export-debug Android "$apk"
           test -s "$apk"
-          "$ANDROID_HOME/build-tools/35.0.1/apksigner" verify --verbose --print-certs "$apk"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs "$apk"
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:

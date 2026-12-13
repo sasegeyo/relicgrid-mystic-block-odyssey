@@ -37,8 +37,7 @@ func attach(scroll: ScrollContainer) -> void:
 func _setup_edge_fade() -> void:
 	if _scroll == null or not is_instance_valid(_scroll) or _fade_overlay != null:
 		return
-	var parent_node: Node = _scroll.get_parent()
-	if parent_node == null:
+	if _scroll.get_parent() == null:
 		return
 	_fade_overlay = Control.new()
 	_fade_overlay.name = "ScrollEdgeFade"
@@ -98,7 +97,7 @@ func _draw_edge_fades() -> void:
 			_fade_overlay.draw_rect(Rect2(0.0, y0, w, step_h + 0.5), Color(bg_col.r, bg_col.g, bg_col.b, a), true)
 
 
-func _is_blocked_by_upper_overlay(canvas_pos: Vector2) -> bool:
+func _is_blocked_by_upper_overlay() -> bool:
 	if _scroll == null or not is_instance_valid(_scroll):
 		return true
 	var hovered: Control = _scroll.get_viewport().gui_get_hovered_control()
@@ -117,6 +116,15 @@ func _is_blocked_by_upper_overlay(canvas_pos: Vector2) -> bool:
 	return false
 
 
+func _to_canvas_y(screen_pos: Vector2) -> float:
+	if _scroll == null or not is_instance_valid(_scroll):
+		return screen_pos.y
+	var vp: Viewport = _scroll.get_viewport()
+	if vp == null:
+		return screen_pos.y
+	return (vp.get_canvas_transform().affine_inverse() * screen_pos).y
+
+
 func _is_point_inside(pos: Vector2) -> bool:
 	if _scroll == null or not is_instance_valid(_scroll) or not _scroll.is_visible_in_tree():
 		return false
@@ -124,7 +132,7 @@ func _is_point_inside(pos: Vector2) -> bool:
 	var cpos: Vector2 = to_canvas * pos
 	if not _scroll.get_global_rect().has_point(cpos):
 		return false
-	return not _is_blocked_by_upper_overlay(cpos)
+	return not _is_blocked_by_upper_overlay()
 
 
 func _cancel_focused_button() -> void:
@@ -160,8 +168,9 @@ func _input(event: InputEvent) -> void:
 				_dragging = true
 				_moved = false
 				_touch_idx = st.index
-				_start_y = st.position.y
-				_last_y = st.position.y
+				var cy: float = _to_canvas_y(st.position)
+				_start_y = cy
+				_last_y = cy
 				_last_move_usec = Time.get_ticks_usec()
 				_velocity_y = 0.0
 				_scroll_accum = float(_scroll.scroll_vertical)
@@ -175,9 +184,10 @@ func _input(event: InputEvent) -> void:
 	elif event is InputEventScreenDrag:
 		var sd: InputEventScreenDrag = event
 		if _dragging and (_touch_idx < 0 or sd.index == _touch_idx):
-			var dy: float = sd.position.y - _last_y
-			_last_y = sd.position.y
-			if not _moved and absf(sd.position.y - _start_y) >= DRAG_THRESHOLD_PX:
+			var cy: float = _to_canvas_y(sd.position)
+			var dy: float = cy - _last_y
+			_last_y = cy
+			if not _moved and absf(cy - _start_y) >= DRAG_THRESHOLD_PX:
 				_moved = true
 				_cancel_focused_button()
 			if _moved:
@@ -191,8 +201,9 @@ func _input(event: InputEvent) -> void:
 					_dragging = true
 					_moved = false
 					_touch_idx = -1
-					_start_y = mb.position.y
-					_last_y = mb.position.y
+					var cy: float = _to_canvas_y(mb.position)
+					_start_y = cy
+					_last_y = cy
 					_last_move_usec = Time.get_ticks_usec()
 					_velocity_y = 0.0
 					_scroll_accum = float(_scroll.scroll_vertical)
@@ -205,9 +216,10 @@ func _input(event: InputEvent) -> void:
 	elif event is InputEventMouseMotion:
 		var mm: InputEventMouseMotion = event
 		if _dragging and _touch_idx < 0 and (mm.button_mask & MOUSE_BUTTON_MASK_LEFT) != 0:
-			var dy: float = mm.position.y - _last_y
-			_last_y = mm.position.y
-			if not _moved and absf(mm.position.y - _start_y) >= DRAG_THRESHOLD_PX:
+			var cy: float = _to_canvas_y(mm.position)
+			var dy: float = cy - _last_y
+			_last_y = cy
+			if not _moved and absf(cy - _start_y) >= DRAG_THRESHOLD_PX:
 				_moved = true
 				_cancel_focused_button()
 			if _moved:
