@@ -1,19 +1,29 @@
-# Existing rules
+# Genel & araçlar
 node_modules/
 build/
-archive/
-yedek oyun dosyası/
 dist/
 coverage/
 .DS_Store
 *.log
+*.tmp
 .env*
 !.env.example
+
+# Güvenlik (Kural 7: İmzalama anahtarları asla depoya konmaz)
+*.keystore
+*.jks
+*.p12
+*.b64
 
 # Godot 4
 .godot/
 export_presets.cfg
-*.tmp
 android/build/
+docs/**/*.import
+store/**/*.import
+tests/*.uid
+tools/*.uid
+
+# Arşiv & yerel yedekler
 archive/
 yedek oyun dosyası/

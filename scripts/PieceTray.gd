@@ -23,8 +23,9 @@ const AC_SYNC_BUDGET_USEC: int = 60000  # bot/test: aynı karede, geniş sınır
 const AC_THREAD_BUDGET_USEC: int = 40000  # oyunda arka planda: işlemciyi boşuna meşgul etmesin
 ## Block Blast gibi: parça parmakla birebir (1:1) hareket eder, parmağın biraz üstünde durur.
 const DRAG_SENSITIVITY: float = 1.0
-## Parçanın alt kenarı ile parmak arasındaki boşluk (hücre cinsinden).
+## Parçanın alt kenarı ile parmak arasındaki boşluk (hücre cinsinden) ve en az 70 px dokunma ofseti.
 const LIFT_GAP_CELLS: float = 0.9
+const MIN_TOUCH_LIFT_PX: float = 70.0
 
 @export var lift_only_on_touch: bool = true
 
@@ -56,8 +57,10 @@ var _drag_pointer_global: Vector2 = Vector2.ZERO
 var _grab_pointer_start: Vector2 = Vector2.ZERO
 var _drag_scale: float = 1.0
 var _drag_lift_t: float = 0.0
-var _drag_tween: Tween = null
 var _slot_spawn_scales: Array[float] = [1.0, 1.0, 1.0]
+var _slot_spawn_delays: Array[float] = [0.0, 0.0, 0.0]
+var _last_snap_anchor: Vector2i = Vector2i(-99, -99)
+var _last_snap_will_clear: bool = false
 var _return_anim_slot: int = -1
 var _return_anim_pos: Vector2 = Vector2.ZERO
 var _return_anim_t: float = 1.0
@@ -82,18 +85,26 @@ func _on_theme_changed(_tid: String) -> void:
 func _process(delta: float) -> void:
 	_pulse_acc += delta
 	_ac_poll()
+	var reduced: bool = ThemeManager.reduced_motion
 	var dirty: bool = (_dragging_slot >= 0) or rotate_mode_active
 	for i in range(SLOT_COUNT):
-		if _slot_spawn_scales[i] < 1.0:
-			_slot_spawn_scales[i] = minf(1.0, _slot_spawn_scales[i] + delta * 45.0)
+		if _slot_spawn_delays[i] > 0.0:
+			_slot_spawn_delays[i] = 0.0 if reduced else maxf(0.0, _slot_spawn_delays[i] - delta)
+			dirty = true
+		elif _slot_spawn_scales[i] < 1.0:
+			_slot_spawn_scales[i] = 1.0 if reduced else minf(1.0, _slot_spawn_scales[i] + delta * 6.0)
 			dirty = true
 
-	if _dragging_slot >= 0 and _drag_scale < 1.0:
-		_drag_scale = 1.0
-		dirty = true
+	if _dragging_slot >= 0:
+		if _drag_scale < 1.0:
+			_drag_scale = 1.0 if reduced else minf(1.0, _drag_scale + delta * 14.0)
+			dirty = true
+		if _drag_lift_t < 1.0:
+			_drag_lift_t = 1.0 if reduced else minf(1.0, _drag_lift_t + delta * 16.0)
+			dirty = true
 
 	if _return_anim_slot >= 0:
-		_return_anim_t = minf(1.0, _return_anim_t + delta * 38.0)
+		_return_anim_t = 1.0 if reduced else minf(1.0, _return_anim_t + delta * 7.5)
 		dirty = true
 		if _return_anim_t >= 1.0:
 			_return_anim_slot = -1
@@ -180,6 +191,10 @@ func is_tray_empty() -> bool:
 
 func use_refresh_booster() -> void:
 	AudioManager.play_booster()
+	# Tur ortasında Yenile kullanılınca yeni 3'lü set için round_moves sıfırlanır (Kombo Grace 0'a düşmez)
+	if grid_board != null:
+		grid_board.round_moves = 0
+		grid_board._emit_combo_state()
 	refill_tray()
 
 
@@ -197,6 +212,7 @@ var _ac_task: int = -1
 var _ac_result: Array = []
 var _ac_serial: int = 0
 var _deal_serial: int = 0
+var _deal_msec: int = 0
 
 
 func _maybe_offer_all_clear(planned: Array, pool: Array[Dictionary], occupancy: float) -> void:
@@ -251,6 +267,9 @@ func _ac_poll() -> void:
 	_ac_result = []
 	if ids.is_empty() or _ac_serial != _deal_serial or _dragging_slot >= 0:
 		return
+	# Tepsi oyuncunun gözü önünde 120 ms'den uzun süredir duruyorsa slotları sessizce değiştirme
+	if (Time.get_ticks_msec() - _deal_msec) > 120:
+		return
 	for i in range(SLOT_COUNT):
 		if slots[i].is_empty():
 			return  # oyuncu bu tepsiden parça koydu: artık değiştirme
@@ -262,12 +281,16 @@ func _ac_poll() -> void:
 		var k: int = _rng.randi_range(0, free_slots.size() - 1)
 		var i2: int = int(free_slots[k])
 		free_slots.remove_at(k)
-		var had_gem: bool = slots[i2].has("gem")
-		slots[i2] = PieceLibrary.create_piece_instance(sh, _rng, false, {})
+		var prev_slot: Dictionary = slots[i2]
+		var had_gem: bool = int(prev_slot.get("gem", -1)) >= 0
+		var prev_special: bool = bool(prev_slot.get("special_rune", false))
+		var prev_specs: Dictionary = prev_slot.get("specs", {}) if typeof(prev_slot.get("specs", {})) == TYPE_DICTIONARY else {}
+		slots[i2] = PieceLibrary.create_piece_instance(sh, _rng, prev_special, prev_specs)
 		if had_gem:
 			slots[i2]["gem"] = _rng.randi_range(0, (slots[i2]["cells"] as Array).size() - 1)
 		_slot_spawn_scales[i2] = 0.90
 	last_all_clear_offer = true
+	_refresh_slot_fits()
 	queue_redraw()
 
 
@@ -483,6 +506,7 @@ var last_all_clear_search_usec: int = 0
 
 func refill_tray(guarantee_fit: bool = false) -> void:
 	_deal_serial += 1
+	_deal_msec = Time.get_ticks_msec()
 	last_all_clear_offer = false
 	last_all_clear_search_usec = 0
 	var all_shapes: Array[Dictionary] = PieceLibrary.get_all_shapes()
@@ -557,7 +581,15 @@ func refill_tray(guarantee_fit: bool = false) -> void:
 				_pieces_since_gem = 0
 			else:
 				_pieces_since_gem += 1
-		_slot_spawn_scales[i] = 0.90
+		if ThemeManager.reduced_motion:
+			_slot_spawn_scales[i] = 1.0
+			_slot_spawn_delays[i] = 0.0
+		else:
+			_slot_spawn_scales[i] = 0.25
+			_slot_spawn_delays[i] = float(i) * 0.055
+
+	if DisplayServer.get_name() != "headless" and not slots[0].is_empty():
+		AudioManager.play_tray_deal()
 
 	if grid_board != null:
 		var snap_final: Dictionary = _board_snapshot()
@@ -686,7 +718,7 @@ func _find_closest_hit_slot(local_pos: Vector2) -> int:
 	for i in range(SLOT_COUNT):
 		if slots[i].is_empty():
 			continue
-		var r: Rect2 = _get_slot_rect(i).grow(10.0)
+		var r: Rect2 = _get_slot_rect(i).grow(18.0)
 		if r.has_point(local_pos):
 			var d: float = local_pos.distance_squared_to(r.get_center())
 			if d < best_dist:
@@ -706,7 +738,8 @@ func _get_active_lift_offset() -> Vector2:
 	if _dragging_slot >= 0 and not slots[_dragging_slot].is_empty():
 		piece_h = float(slots[_dragging_slot]["height"]) * (cell_sz + gap) - gap
 	var lift_gap: float = float(AnalyticsManager.ab_value("lift_gap", LIFT_GAP_CELLS))  # A/B testi
-	return Vector2(0.0, -(piece_h * 0.5 + cell_sz * lift_gap)) * _drag_lift_t
+	var lift_px: float = maxf(MIN_TOUCH_LIFT_PX + piece_h * 0.5, piece_h * 0.5 + cell_sz * lift_gap)
+	return Vector2(0.0, -lift_px) * _drag_lift_t
 
 
 ## Sürüklenen parçanın ekrandaki merkezi: parmak hareketi DRAG_SENSITIVITY ile büyütülür.
@@ -735,6 +768,8 @@ func _gui_input(event: InputEvent) -> void:
 		return
 
 	if event is InputEventMouseButton:
+		if event.device == InputEvent.DEVICE_ID_EMULATION:
+			return
 		var mb: InputEventMouseButton = event
 		if mb.button_index == MOUSE_BUTTON_LEFT and mb.pressed:
 			if rotate_mode_active:
@@ -840,9 +875,12 @@ func _input(event: InputEvent) -> void:
 	elif event is InputEventScreenTouch:
 		var st: InputEventScreenTouch = event
 		if st.pressed:
-			# Multi-touch: sürüklerken ikinci parmakla dokununca parçayı döndür (Döndür güçlendiricisi varsa)
+			# Multi-touch: sürüklerken ikinci parmakla dokununca parçayı döndür (avuç/ekran kenarı 24px teması hariç)
 			if _is_touch_drag and _drag_touch_index >= 0 and st.index != _drag_touch_index:
-				_try_rotate_dragging_piece()
+				var cpos: Vector2 = to_canvas * st.position
+				var vp_w: float = get_viewport_rect().size.x
+				if vp_w <= 60.0 or (cpos.x >= 24.0 and cpos.x <= vp_w - 24.0):
+					_try_rotate_dragging_piece()
 				get_viewport().set_input_as_handled()
 		else:
 			# Yalnızca sürüklemeyi başlatan parmak kalkınca bırak; ikinci parmak kalkışı sürüklemeyi kesmesin
@@ -861,13 +899,14 @@ func _try_begin_drag(local_pos: Vector2, global_pos: Vector2, is_touch: bool, to
 	_is_touch_drag = is_touch
 	_drag_touch_index = touch_index if is_touch else -1
 	_return_anim_slot = -1
+	_last_snap_anchor = Vector2i(-99, -99)
+	_last_snap_will_clear = false
 	_drag_pointer_global = global_pos
 	_grab_pointer_start = global_pos
-	# Sıfır gecikmeli anlık kavrama
-	_drag_scale = 1.0
-	_drag_lift_t = 1.0
-	if _drag_tween != null and _drag_tween.is_valid():
-		_drag_tween.kill()
+	# Sıfır gecikmeli anlık kavrama + kısa elastik kalkış
+	var reduced: bool = ThemeManager.reduced_motion
+	_drag_scale = 1.0 if reduced else 0.80
+	_drag_lift_t = 1.0 if reduced else 0.65
 	AudioManager.play_pickup()
 	_update_drag(global_pos)
 	queue_redraw()
@@ -877,7 +916,18 @@ func _update_drag(global_pointer: Vector2) -> void:
 	_drag_pointer_global = global_pointer
 	if grid_board != null and _dragging_slot >= 0:
 		var piece: Dictionary = slots[_dragging_slot]
-		grid_board.update_hover_preview(piece, _get_drag_visual_global())
+		var hover: Dictionary = grid_board.update_hover_preview(piece, _get_drag_visual_global())
+		var is_valid: bool = bool(hover.get("valid", false))
+		if is_valid:
+			var anc: Vector2i = hover["anchor"]
+			var will_clr: bool = (not grid_board.ghost_clear_rows.is_empty()) or (not grid_board.ghost_clear_cols.is_empty())
+			if anc != _last_snap_anchor or will_clr != _last_snap_will_clear:
+				_last_snap_anchor = anc
+				_last_snap_will_clear = will_clr
+				AudioManager.play_snap_tick(will_clr)
+		else:
+			_last_snap_anchor = Vector2i(-99, -99)
+			_last_snap_will_clear = false
 	queue_redraw()
 
 
@@ -931,7 +981,11 @@ func _finish_drag(global_pointer: Vector2) -> void:
 	if placed_ok:
 		_after_place(slot_idx, summary)
 	else:
-		AudioManager.play_invalid()
+		# Tepsiye geri bırakıp vazgeçince hata sesi çalmaz; yalnızca tahtada dolu bir yere bırakınca çalar
+		var returned_to_tray: bool = get_global_rect().has_point(global_pointer)
+		var over_board: bool = grid_board != null and grid_board.get_board_global_rect().grow(16.0).has_point(visual)
+		if over_board and not returned_to_tray:
+			AudioManager.play_invalid()
 		_return_anim_slot = slot_idx
 		_return_anim_pos = get_global_transform().affine_inverse() * visual
 		_return_anim_t = 0.0
@@ -965,12 +1019,14 @@ func _draw() -> void:
 	for i in range(SLOT_COUNT):
 		var srect: Rect2 = _get_slot_rect(i)
 		if bool(td.get("clay", false)):
-			PieceLibrary._round_rect(self, srect, Color(slot_bg.r, slot_bg.g, slot_bg.b, 0.7), 18.0)
+			# Huzurlu, neredeyse görünmez yumuşak yastık zemin (ağır kutular olmadan parçalar ferah süzülür)
+			PieceLibrary._round_rect(self, srect, Color(slot_bg.r, slot_bg.g, slot_bg.b, 0.24), 22.0)
 			if rotate_mode_active:
-				draw_rect(srect.grow(-4.0), Color(slot_border.r, slot_border.g, slot_border.b, 0.75), false, 2.4)
+				draw_rect(srect.grow(-4.0), Color(slot_border.r, slot_border.g, slot_border.b, 0.78), false, 2.4)
 		else:
-			draw_rect(srect, Color(slot_bg.r, slot_bg.g, slot_bg.b, 0.55), true)
-			draw_rect(srect, Color(slot_border.r, slot_border.g, slot_border.b, 0.75 if rotate_mode_active else 0.35), false, 2.4 if rotate_mode_active else 1.4)
+			PieceLibrary._round_rect(self, srect, Color(slot_bg.r, slot_bg.g, slot_bg.b, 0.20), 18.0)
+			if rotate_mode_active:
+				draw_rect(srect.grow(-3.0), Color(slot_border.r, slot_border.g, slot_border.b, 0.78), false, 2.4)
 
 		var piece: Dictionary = slots[i]
 		if piece.is_empty() or i == _dragging_slot:
@@ -986,9 +1042,15 @@ func _draw() -> void:
 			(srect.size.x - 16.0) / float(maxi(1, max_dim)),
 			(srect.size.y - 16.0) / float(maxi(1, max_dim))
 		)
-		var fit_cell: float = clampf(minf(tray_target_cell, slot_fit_cell), 18.0, tray_target_cell) * _slot_spawn_scales[i]
+		var s_t: float = _slot_spawn_scales[i]
+		if _slot_spawn_delays[i] > 0.0:
+			continue
+		# Kademeli elastik giriş + hafif aşağıdan yukarı kayma (reduced_motion'da s_t == 1.0)
+		var ease_pop: float = 1.0 if s_t >= 1.0 else (1.0 - pow(1.0 - s_t, 3.0))
+		var spawn_mult: float = 1.0 if s_t >= 1.0 else (ease_pop + sin(s_t * PI) * 0.08)
+		var fit_cell: float = clampf(minf(tray_target_cell, slot_fit_cell), 18.0, tray_target_cell) * spawn_mult
 
-		var draw_center: Vector2 = srect.get_center()
+		var draw_center: Vector2 = srect.get_center() + Vector2(0.0, (1.0 - ease_pop) * 24.0)
 		if i == _return_anim_slot and _return_anim_t < 1.0:
 			var ease_t: float = 1.0 - pow(1.0 - _return_anim_t, 3.0)
 			draw_center = _return_anim_pos.lerp(srect.get_center(), ease_t)
@@ -1335,14 +1397,21 @@ func _shape_weight(sh: Dictionary, occupancy: float) -> float:
 
 	# Diğer modlar (Macera / Günlük / Özel Sonsuz)
 	var early_game: bool = current_score_hint < 1800
+	var is_special_endless: bool = (grid_board != null and grid_board.scoring_mode == LevelGenerator.MODE_SPECIAL_ENDLESS)
 	var ramp: float = clampf(float(current_score_hint) / 8000.0, 0.0, 1.0)
+	# Özel Sonsuz geç-oyun baskısı: 8.000 puanda tavana vurmak yerine 32.000 puana / hamleye dek artar
+	var late_sp: float = 0.0
+	if is_special_endless:
+		var score_late: float = clampf((float(current_score_hint) - 8000.0) / 24000.0, 0.0, 1.0)
+		var move_late: float = clampf((float(current_moves_hint) - 180.0) / 600.0, 0.0, 1.0)
+		late_sp = maxf(score_late, move_late)
 	if BIG_SHAPES.has(sid):
 		if early_game:
 			w *= 0.14 if occupancy < 0.45 else 0.05
 		else:
-			w *= lerpf(0.50, 1.45, ramp) if occupancy < 0.45 else lerpf(0.22, 0.55, ramp)
+			w *= (lerpf(0.50, 1.45, ramp) + late_sp * 0.45) if occupancy < 0.45 else (lerpf(0.22, 0.55, ramp) + late_sp * 0.20)
 	elif n <= 2:
-		w *= (1.25 if early_game else (0.55 if occupancy < 0.4 else lerpf(1.6, 0.9, ramp)))
+		w *= (1.25 if early_game else (0.55 if occupancy < 0.4 else lerpf(1.6, 0.9, ramp))) * (1.0 - late_sp * 0.30)
 	elif n == 3 or n == 4:
 		w *= 1.30
 	return maxf(0.05, w)

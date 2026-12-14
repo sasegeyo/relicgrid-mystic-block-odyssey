@@ -10,10 +10,13 @@ const ScenePreloaderScript := preload("res://scripts/ScenePreloader.gd")
 const SettingsPanelScript := preload("res://scripts/SettingsPanel.gd")
 const DailyLoginPanelScript := preload("res://scripts/DailyLoginPanel.gd")
 const AchievementsPanelScript := preload("res://scripts/AchievementsPanel.gd")
+const FriendsPanelScript := preload("res://scripts/FriendsPanel.gd")
 const ThemePickerModalScript := preload("res://scripts/ThemePickerModal.gd")
 const KvkkConsentModalScript := preload("res://scripts/KvkkConsentModal.gd")
 
 var _time_acc: float = 0.0
+var _redraw_acc: float = 0.0
+var _dust_particles: CPUParticles2D = null
 var _backdrop_canvas: Control
 var _endless_orb: Control
 var _mosaic_strip: Control
@@ -56,6 +59,9 @@ func _ready() -> void:
 	dust.scale_amount_min = 2.0
 	dust.scale_amount_max = 4.5
 	dust.color = Color(0.99, 0.90, 0.54, 0.22)
+	dust.emitting = not ThemeManager.reduced_motion
+	dust.visible = not ThemeManager.reduced_motion
+	_dust_particles = dust
 	add_child(dust)
 	move_child(dust, 1)
 
@@ -191,7 +197,24 @@ func _notification(what: int) -> void:
 
 
 func _process(delta: float) -> void:
+	if _dust_particles != null and is_instance_valid(_dust_particles):
+		var want_dust: bool = not ThemeManager.reduced_motion
+		if _dust_particles.emitting != want_dust:
+			_dust_particles.emitting = want_dust
+			_dust_particles.visible = want_dust
+	if ThemeManager.reduced_motion:
+		return
+	if _active_overlay != null and is_instance_valid(_active_overlay) and _active_overlay.visible:
+		return
+	if _endless_modal != null and is_instance_valid(_endless_modal) and _endless_modal.visible:
+		return
+	if _exit_modal != null and is_instance_valid(_exit_modal) and _exit_modal.visible:
+		return
 	_time_acc += delta
+	_redraw_acc += delta
+	if _redraw_acc < 0.05:
+		return
+	_redraw_acc = 0.0
 	if _backdrop_canvas != null:
 		_backdrop_canvas.queue_redraw()
 	if _endless_orb != null and is_instance_valid(_endless_orb):
@@ -241,13 +264,32 @@ func _rebuild_menu() -> void:
 	shop_btn.pressed.connect(func() -> void:
 		AudioManager.play_sfx("ui_click")
 		ScenePreloaderScript.wait_done()
-		get_tree().change_scene_to_file("res://scenes/ShopScene.tscn")
+		ThemeManager.change_scene_smooth("res://scenes/ShopScene.tscn")
 	)
 	top_bar.add_child(shop_btn)
+
+	var friends_btn := ThemeManager.make_button("", 22, "emerald", 16, "share")
+	friends_btn.custom_minimum_size = Vector2(60, 60)
+	friends_btn.tooltip_text = ThemeManager.localize("ARKADAŞLAR")
+	friends_btn.pressed.connect(func() -> void:
+		if _active_overlay != null and is_instance_valid(_active_overlay):
+			return
+		AudioManager.play_sfx("ui_click")
+		var fp: Control = FriendsPanelScript.new()
+		_active_overlay = fp
+		fp.closed.connect(func() -> void:
+			_active_overlay = null
+			_rebuild_menu.call_deferred()
+		)
+		add_child(fp)
+	)
+	top_bar.add_child(friends_btn)
 
 	var settings_btn := ThemeManager.make_button("", 22, "stone", 16, "settings")
 	settings_btn.custom_minimum_size = Vector2(60, 60)
 	settings_btn.pressed.connect(func() -> void:
+		if _active_overlay != null and is_instance_valid(_active_overlay):
+			return
 		AudioManager.play_sfx("ui_click")
 		var sp: Control = SettingsPanelScript.new()
 		_active_overlay = sp
@@ -314,6 +356,9 @@ func _rebuild_menu() -> void:
 	bp_hb.add_theme_constant_override("separation", 8)
 	bp_hb.add_child(ThemeManager.make_icon("trophy", 22, "gold_light"))
 	bp_hb.add_child(ThemeManager.make_label("%s: %d" % [ThemeManager.localize("EN İYİ"), best_val], 20, "gold_light", true))
+	if GameState.vip:
+		var vip_tag := ThemeManager.make_label("· ★ VIP", 18, Color("#FDE047"), true)
+		bp_hb.add_child(vip_tag)
 	if GameState.player_title != "":
 		var title_tag := ThemeManager.make_label("· ✦ %s" % ThemeManager.localize(GameState.player_title), 16, "accent_secondary", true)
 		bp_hb.add_child(title_tag)
@@ -349,7 +394,7 @@ func _rebuild_menu() -> void:
 		if saved_endless_mode != -1:
 			# Oyuncu ara verdiyse Sonsuz Modda kaldığı yerden anında devam eder
 			GameState.active_mode = saved_endless_mode as GameState.PlayMode
-			get_tree().change_scene_to_file("res://scenes/GameScene.tscn")
+			ThemeManager.change_scene_smooth("res://scenes/GameScene.tscn")
 		else:
 			_endless_modal.visible = true
 	)
@@ -373,31 +418,46 @@ func _rebuild_menu() -> void:
 
 	var btn_camp := _make_mode_button("%s%d/%d" % [ThemeManager.t("adventure_prefix"), GameState.unlocked_stage, GameState.MAX_CAMPAIGN_STAGE], "sword", "emerald", func() -> void:
 		GameState.campaign_page = int((GameState.unlocked_stage - 1) / 20)
-		get_tree().change_scene_to_file("res://scenes/CampaignMap.tscn")
+		ThemeManager.change_scene_smooth("res://scenes/CampaignMap.tscn")
 	)
 	sub_grid.add_child(btn_camp)
 
 	var daily_done: bool = GameState.is_daily_completed_today()
 	var btn_daily := _make_mode_button(ThemeManager.t("daily"), "check" if daily_done else "sun", "amber_solid", func() -> void:
 		GameState.active_mode = GameState.PlayMode.DAILY_MOSAIC
-		get_tree().change_scene_to_file("res://scenes/GameScene.tscn")
+		ThemeManager.change_scene_smooth("res://scenes/GameScene.tscn")
 	)
 	sub_grid.add_child(btn_daily)
 	action_vb.add_child(sub_grid)
 
-	# 7 Günlük Mozaik Rün Şeridi (başlıklı kompakt seri takibi)
+	# 7 Günlük Mozaik Rün Şeridi (kompakt seri takibi + tıklanınca Günlük Bulmaca kısayolu)
 	var mosaic_card := _make_flat_card()
+	mosaic_card.mouse_filter = Control.MOUSE_FILTER_STOP
+	mosaic_card.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	mosaic_card.gui_input.connect(func(ev: InputEvent) -> void:
+		if (ev is InputEventMouseButton and (ev as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT and (ev as InputEventMouseButton).pressed) \
+				or (ev is InputEventScreenTouch and (ev as InputEventScreenTouch).pressed):
+			AudioManager.play_ui_click()
+			GameState.active_mode = GameState.PlayMode.DAILY_MOSAIC
+			ThemeManager.change_scene_smooth("res://scenes/GameScene.tscn")
+	)
 	var mosaic_vb := VBoxContainer.new()
-	mosaic_vb.add_theme_constant_override("separation", 6)
+	mosaic_vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	mosaic_vb.add_theme_constant_override("separation", 4)
 	var mosaic_head := HBoxContainer.new()
-	var mosaic_title := ThemeManager.make_label("HAFTALIK MOZAİK", 16, "gold_light")
+	mosaic_head.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var mosaic_title := ThemeManager.make_label("HAFTALIK MOZAİK", 15, "gold_light")
+	mosaic_title.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	mosaic_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	mosaic_head.add_child(mosaic_title)
 	if GameState.daily_streak > 0:
-		mosaic_head.add_child(ThemeManager.make_label(ThemeManager.localize("%d gün seri") % GameState.daily_streak, 15, "text_dim"))
+		var streak_lbl := ThemeManager.make_label(ThemeManager.localize("%d gün seri") % GameState.daily_streak, 14, "text_dim")
+		streak_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		mosaic_head.add_child(streak_lbl)
 	mosaic_vb.add_child(mosaic_head)
 	_mosaic_strip = Control.new()
-	_mosaic_strip.custom_minimum_size = Vector2(0, 74)
+	_mosaic_strip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_mosaic_strip.custom_minimum_size = Vector2(0, 62)
 	_mosaic_strip.draw.connect(_draw_weekly_mosaic_strip)
 	mosaic_vb.add_child(_mosaic_strip)
 	mosaic_card.add_child(mosaic_vb)
@@ -415,6 +475,8 @@ func _rebuild_menu() -> void:
 	nav_bar.add_theme_constant_override("separation", 10)
 
 	var nav_quest := _make_nav_tab("quest", "emerald", DailyQuests.get_claimable_count(), func() -> void:
+		if _active_overlay != null and is_instance_valid(_active_overlay):
+			return
 		var panel: Control = QuestsPanelScript.new()
 		_active_overlay = panel
 		panel.closed.connect(func() -> void:
@@ -426,22 +488,24 @@ func _rebuild_menu() -> void:
 	nav_bar.add_child(nav_quest)
 
 	var nav_pass := _make_nav_tab("medal", "gold", BattlePass.get_claimable_count(), func() -> void:
-		get_tree().change_scene_to_file("res://scenes/BattlePassScene.tscn")
+		ThemeManager.change_scene_smooth("res://scenes/BattlePassScene.tscn")
 	)
 	nav_bar.add_child(nav_pass)
 
 	var league_badge: Dictionary = GameState.get_league_badge_info()
 	var nav_league := _make_nav_tab("trophy", "purple", int(league_badge.get("count", 0)), func() -> void:
-		get_tree().change_scene_to_file("res://scenes/WeeklyCohort.tscn")
+		ThemeManager.change_scene_smooth("res://scenes/WeeklyCohort.tscn")
 	, str(league_badge.get("text", "")))
 	nav_bar.add_child(nav_league)
 
 	var nav_clan := _make_nav_tab("star", "emerald", GameState.get_claimable_clan_chest_count(), func() -> void:
-		get_tree().change_scene_to_file("res://scenes/ClanScene.tscn")
+		ThemeManager.change_scene_smooth("res://scenes/ClanScene.tscn")
 	)
 	nav_bar.add_child(nav_clan)
 
 	var nav_ach := _make_nav_tab("flame", "amber_solid", GameState.get_unclaimed_achievement_count(), func() -> void:
+		if _active_overlay != null and is_instance_valid(_active_overlay):
+			return
 		var ap: Control = AchievementsPanelScript.new()
 		_active_overlay = ap
 		ap.closed.connect(func() -> void:
@@ -460,7 +524,7 @@ func _rebuild_menu() -> void:
 		ad_bar.pressed.connect(func() -> void:
 			AudioManager.play_sfx("ui_click")
 			ScenePreloaderScript.wait_done()
-			get_tree().change_scene_to_file("res://scenes/ShopScene.tscn")
+			ThemeManager.change_scene_smooth("res://scenes/ShopScene.tscn")
 		)
 		main_vbox.add_child(ad_bar)
 
@@ -519,13 +583,6 @@ func _make_badge(n: int, label_override: String = "") -> Control:
 	badge.offset_left = -20
 	badge.offset_top = -10
 	return badge
-
-
-func _league_rank_text() -> String:
-	for e in GameState.get_cohort_standings():
-		if bool(e["is_player"]):
-			return "#%d" % int(e["rank"])
-	return "-"
 
 
 ## İnce taş kenarlı düz kart (istatistik ve mozaik için).
@@ -589,7 +646,7 @@ func _build_endless_selector_modal() -> void:
 		func() -> void:
 			AudioManager.play_sfx("ui_click")
 			GameState.active_mode = GameState.PlayMode.MODE_NORMAL_ENDLESS
-			get_tree().change_scene_to_file("res://scenes/GameScene.tscn")
+			ThemeManager.change_scene_smooth("res://scenes/GameScene.tscn")
 	))
 
 	cards_hb.add_child(_make_endless_mode_card(
@@ -601,12 +658,16 @@ func _build_endless_selector_modal() -> void:
 		func() -> void:
 			AudioManager.play_sfx("ui_click")
 			GameState.active_mode = GameState.PlayMode.MODE_SPECIAL_ENDLESS
-			get_tree().change_scene_to_file("res://scenes/GameScene.tscn")
+			ThemeManager.change_scene_smooth("res://scenes/GameScene.tscn")
 	))
 
 	vb.add_child(cards_hb)
 	dialog.add_child(vb)
 	center.add_child(dialog)
+	ThemeManager.bind_backdrop_close(center, dialog, func() -> void:
+		AudioManager.play_sfx("ui_click")
+		_endless_modal.visible = false
+	)
 	add_child(_endless_modal)
 
 
@@ -653,6 +714,10 @@ func _build_exit_confirm_modal() -> void:
 
 	dialog.add_child(vb)
 	center.add_child(dialog)
+	ThemeManager.bind_backdrop_close(center, dialog, func() -> void:
+		AudioManager.play_ui_click()
+		_exit_modal.visible = false
+	)
 	add_child(_exit_modal)
 
 
@@ -692,28 +757,6 @@ func _make_endless_mode_card(
 
 	card.add_child(vb)
 	return card
-
-
-func _make_stat_pill(caption: String, big_num: String, sub_num: String, accent: Color) -> PanelContainer:
-	var p := _make_flat_card()
-	p.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var vb := VBoxContainer.new()
-	vb.alignment = BoxContainer.ALIGNMENT_CENTER
-	vb.add_theme_constant_override("separation", 2)
-	var cap_lbl := ThemeManager.make_label(caption, 15, "text_dim", true)
-	cap_lbl.clip_text = true
-	cap_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	ThemeManager.autofit_text(cap_lbl, 15, 11)
-	var num_lbl := ThemeManager.make_label(big_num, 32, accent, true)
-	var sub_lbl := ThemeManager.make_label(sub_num, 16, "text_main", true)
-	sub_lbl.clip_text = true
-	sub_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	ThemeManager.autofit_text(sub_lbl, 16, 11)
-	vb.add_child(cap_lbl)
-	vb.add_child(num_lbl)
-	vb.add_child(sub_lbl)
-	p.add_child(vb)
-	return p
 
 
 func _draw_mystic_backdrop() -> void:
@@ -882,11 +925,11 @@ func _run_extras_queue(queue: Array) -> void:
 		"gift":
 			item = AdManager.pop_gift_notice()
 		"vip_wheel":
-			note_modal_shown("vip_wheel")
 			if AdManager.show_vip_wheel(func() -> void:
 				_rebuild_menu.call_deferred()
 				_run_extras_queue(queue)
 			):
+				note_modal_shown("vip_wheel")
 				return
 		"starter":
 			GameState.mark_starter_pack_shown()

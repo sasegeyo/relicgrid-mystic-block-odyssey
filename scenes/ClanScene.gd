@@ -25,7 +25,7 @@ func _ready() -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
 		AudioManager.play_sfx("ui_click")
-		get_tree().change_scene_to_file.call_deferred("res://scenes/MainMenu.tscn")
+		ThemeManager.change_scene_smooth("res://scenes/MainMenu.tscn")
 
 
 func _rebuild() -> void:
@@ -39,7 +39,7 @@ func _rebuild() -> void:
 	var top_bar := HBoxContainer.new()
 	top_bar.add_theme_constant_override("separation", 10)
 	var back_btn := ThemeManager.make_back_button(func() -> void:
-		get_tree().change_scene_to_file("res://scenes/MainMenu.tscn")
+		ThemeManager.change_scene_smooth("res://scenes/MainMenu.tscn")
 	)
 	top_bar.add_child(back_btn)
 
@@ -168,7 +168,7 @@ func _build_member_view() -> void:
 
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	ThemeManager.enable_touch_scroll(scroll)
 	var list_vb := VBoxContainer.new()
 	list_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	list_vb.add_theme_constant_override("separation", 8)
@@ -203,7 +203,7 @@ func _build_browse_or_create_view() -> void:
 	if _active_tab == 0:
 		var scroll := ScrollContainer.new()
 		scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		ThemeManager.enable_touch_scroll(scroll)
 		var list_vb := VBoxContainer.new()
 		list_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		list_vb.add_theme_constant_override("separation", 10)
@@ -306,60 +306,5 @@ func _make_member_row(entry: Dictionary) -> PanelContainer:
 	return ClayArt.make_row(int(entry["rank"]), int(entry.get("badge_seed", abs(str(entry["name"]).hash()))), str(entry["name"]), "%d LP" % int(entry["points"]), bool(entry["is_player"]))
 
 
-func _make_member_row_old(entry: Dictionary) -> PanelContainer:
-	var is_me: bool = bool(entry["is_player"])
-	var td: Dictionary = ThemeManager.get_theme_data()
-	var bg_col: Color = ThemeManager.variant_bg("amber_solid", Color("#2D210B")) if is_me else td["card_bg"]
-	var border_col: Color = td["border_gold"] if is_me else td["border_stone"]
-	var panel := PanelContainer.new()
-	panel.add_theme_stylebox_override("panel", ThemeManager.make_card_style(bg_col, border_col, 12, 14, 10))
-
-	var hb := HBoxContainer.new()
-	hb.add_theme_constant_override("separation", 12)
-	var r_lbl := ThemeManager.make_label("#%d" % int(entry["rank"]), 20, "gold_light" if is_me else "text_dim")
-	r_lbl.custom_minimum_size = Vector2(48, 0)
-	hb.add_child(r_lbl)
-
-	var n_lbl := ThemeManager.make_label(str(entry["name"]), 18, "gold_light" if is_me else "text_main")
-	n_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	hb.add_child(n_lbl)
-
-	hb.add_child(ThemeManager.make_label("%d LP" % int(entry["points"]), 20, "gold_light" if is_me else Color("#34D399")))
-	panel.add_child(hb)
-	return panel
-
-
 func _make_clan_rank_row(cl: Dictionary) -> PanelContainer:
 	return ClayArt.make_row(int(cl["rank"]), 0, ThemeManager.localize(str(cl["name"])), "%d LP" % int(cl["points"]), bool(cl["is_mine"]), str(cl["palette"]), int(cl["rune"]))
-
-
-func _make_clan_rank_row_old(cl: Dictionary) -> PanelContainer:
-	var is_mine: bool = bool(cl["is_mine"])
-	var td: Dictionary = ThemeManager.get_theme_data()
-	var bg_col: Color = ThemeManager.variant_bg("amber_solid", Color("#2D210B")) if is_mine else td["card_bg"]
-	var border_col: Color = td["border_gold"] if is_mine else td["border_stone"]
-	var panel := PanelContainer.new()
-	panel.add_theme_stylebox_override("panel", ThemeManager.make_card_style(bg_col, border_col, 12, 14, 10))
-
-	var hb := HBoxContainer.new()
-	hb.add_theme_constant_override("separation", 12)
-	var r_lbl := ThemeManager.make_label("#%d" % int(cl["rank"]), 20, "gold_light" if is_mine else "text_dim")
-	r_lbl.custom_minimum_size = Vector2(46, 0)
-	hb.add_child(r_lbl)
-
-	var badge := Control.new()
-	badge.custom_minimum_size = Vector2(32, 32)
-	var pal: String = str(cl["palette"])
-	var rn: int = int(cl["rune"])
-	badge.draw.connect(func() -> void:
-		PieceLibrary.draw_relic_tile(badge, Rect2(Vector2(1, 1), Vector2(30, 30)), pal, rn, 1.0, 0.4 if is_mine else 0.0)
-	)
-	hb.add_child(badge)
-
-	var n_lbl := ThemeManager.make_label(ThemeManager.localize(str(cl["name"])) + (ThemeManager.localize(" (Senin)") if is_mine else ""), 18, "gold_light" if is_mine else "text_main")
-	n_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	hb.add_child(n_lbl)
-
-	hb.add_child(ThemeManager.make_label("%d LP" % int(cl["points"]), 20, "gold_light" if is_mine else Color("#C084FC")))
-	panel.add_child(hb)
-	return panel

@@ -92,7 +92,7 @@ func has_saved_run(mode: int, stage: int = 0) -> bool:
 func save_run(payload: Dictionary) -> void:
 	if payload.is_empty() or not payload.has("mode"):
 		return
-	var data: Dictionary = payload.duplicate()
+	var data: Dictionary = payload.duplicate(true)
 	data["saved_at"] = int(Time.get_unix_time_from_system())
 	var mode: int = int(payload["mode"])
 	var stage: int = int(payload.get("stage", 0))
@@ -118,9 +118,9 @@ func _flush_queued_save() -> void:
 	_save_queued = false
 	if _pending_saves.is_empty():
 		return
-	_inflight = _pending_saves.duplicate()
+	_inflight = _pending_saves.duplicate(true)
 	_pending_saves.clear()
-	_write_task = WorkerThreadPool.add_task(_write_batch_in_thread.bind(_inflight.duplicate()), false, "RelicGrid kayıt")
+	_write_task = WorkerThreadPool.add_task(_write_batch_in_thread.bind(_inflight.duplicate(true)), false, "RelicGrid kayıt")
 	if not get_tree().process_frame.is_connected(_poll_write):
 		get_tree().process_frame.connect(_poll_write)
 

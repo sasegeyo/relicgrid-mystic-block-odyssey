@@ -4,5 +4,7 @@
   "admob_rewarded_unit_id": "",
   "admob_rewarded_interstitial_unit_id": "",
   "ump_enabled": true,
+  "play_games_enabled": true,
+  "play_games_app_id": "",
   "privacy_policy_url": "https://sasegeyo.github.io/relicgrid-mystic-block-odyssey/GIZLILIK_POLITIKASI"
 }

@@ -5,6 +5,8 @@ extends Control
 
 signal shop_closed
 
+const InviteCardModalScript := preload("res://scripts/InviteCardModal.gd")
+
 var is_overlay: bool = false
 var _bg_rect: ColorRect
 var _main_vbox: VBoxContainer
@@ -26,14 +28,22 @@ func _ready() -> void:
 	_rebuild_shop()
 
 
+var _odds_modal: Control = null
+
+
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
+		if _odds_modal != null and is_instance_valid(_odds_modal):
+			AudioManager.play_sfx("ui_click")
+			_odds_modal.queue_free()
+			_odds_modal = null
+			return
 		AudioManager.play_sfx("ui_click")
 		if is_overlay:
 			shop_closed.emit()
 			queue_free()
 		else:
-			get_tree().change_scene_to_file.call_deferred("res://scenes/MainMenu.tscn")
+			ThemeManager.change_scene_smooth("res://scenes/MainMenu.tscn")
 
 
 func _on_theme_changed(_tid: String) -> void:
@@ -60,7 +70,7 @@ func _rebuild_shop() -> void:
 			shop_closed.emit()
 			queue_free()
 		else:
-			get_tree().change_scene_to_file("res://scenes/MainMenu.tscn")
+			ThemeManager.change_scene_smooth("res://scenes/MainMenu.tscn")
 	)
 	top_bar.add_child(back_btn)
 
@@ -81,7 +91,7 @@ func _rebuild_shop() -> void:
 
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	ThemeManager.enable_touch_scroll(scroll)
 
 	var content_vb := VBoxContainer.new()
 	content_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -89,8 +99,10 @@ func _rebuild_shop() -> void:
 	scroll.add_child(content_vb)
 	_main_vbox.add_child(scroll)
 
-	# 1b) VIP (EN ÜSTTE): reklamsız + Reklam Yolu'nun hepsi + günlük VIP Çarkı
+	# 1b) VIP + GÜNLÜK ÇARK + HAFTALIK VIP BAYRAKLARI
 	content_vb.add_child(_make_vip_card())
+	content_vb.add_child(_make_daily_wheel_card())
+	content_vb.add_child(_make_weekly_vip_banners_section())
 
 	# 2) NO ADS (yalnızca reklamsız, VIP'den ucuz). VIP olan oyuncuda gizli.
 	var no_ads_card := PanelContainer.new()
@@ -186,7 +198,7 @@ func _rebuild_shop() -> void:
 	# 2x2: büyük paket de görünsün (eskiden COINS_LARGE hiç gösterilmiyordu)
 	var coin_row := HBoxContainer.new()
 	coin_row.add_theme_constant_override("separation", 12)
-	coin_row.add_child(_make_coin_pack_card("coin_stack", "ALTIN YIĞINI", 60, true))
+	coin_row.add_child(_make_coin_pack_card("coin_stack", "ALTIN YIĞINI", 25, true))
 	coin_row.add_child(_make_coin_pack_card("coin_bag", "ALTIN KESESİ", BillingManager.COINS_SMALL, false))
 	content_vb.add_child(coin_row)
 	var coin_row2 := HBoxContainer.new()
@@ -194,6 +206,14 @@ func _rebuild_shop() -> void:
 	coin_row2.add_child(_make_coin_pack_card("coin_chest", "HAZİNE SANDIĞI", BillingManager.COINS_MEDIUM, false))
 	coin_row2.add_child(_make_coin_pack_card("coin_chest", "HAZİNE ODASI", BillingManager.COINS_LARGE, false))
 	content_vb.add_child(coin_row2)
+
+	# 4b) TAŞ KAPLAMALARI (Grup 22: tamamen kozmetik, canlı 3 taş önizlemeli)
+	content_vb.add_child(ThemeManager.make_title("TAŞ KAPLAMALARI", 26, "gold_light", false))
+	var skins_vb := VBoxContainer.new()
+	skins_vb.add_theme_constant_override("separation", 12)
+	for sid_var in PieceLibrary.SKIN_ORDER:
+		skins_vb.add_child(_make_skin_card(str(sid_var)))
+	content_vb.add_child(skins_vb)
 
 	# 5) TEMALAR
 	content_vb.add_child(ThemeManager.make_title("TEMALAR", 26, "gold_light", false))
@@ -356,6 +376,65 @@ func _make_coin_pack_card(art_name: String, title_txt: String, amount: int, is_a
 	return card
 
 
+func _make_skin_card(skin_id: String) -> PanelContainer:
+	var s_data: Dictionary = PieceLibrary.get_skin_data(skin_id)
+	var cost: int = int(s_data.get("cost", 0))
+	var style_id: int = int(s_data.get("style", PieceLibrary.BLOCK_STYLE_FACETED))
+	var unlocked: bool = GameState.is_skin_unlocked(skin_id)
+	var equipped: bool = (GameState.active_skin == skin_id)
+	var can_afford: bool = (GameState.coins >= cost)
+
+	var card := _make_shop_card(equipped, 14, 10)
+	var hb := HBoxContainer.new()
+	hb.add_theme_constant_override("separation", 12)
+
+	# Canlı 3 taş önizlemesi (yeşim, yakut, safir)
+	var preview := Control.new()
+	preview.custom_minimum_size = Vector2(128, 44)
+	preview.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	preview.draw.connect(func() -> void:
+		var pals: Array = ["jade", "ruby", "sapphire"]
+		for k in range(3):
+			var r := Rect2(Vector2(float(k) * 43.0, 2.0), Vector2(40.0, 40.0))
+			PieceLibrary.draw_relic_tile(preview, r, str(pals[k]), k, 1.0, 0.0, false, style_id)
+	)
+	hb.add_child(preview)
+
+	var name_lbl := ThemeManager.make_label(str(s_data.get("name", skin_id)), 19, "gold_light" if equipped else "text_main")
+	name_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hb.add_child(name_lbl)
+
+	if equipped:
+		var eq_btn := ThemeManager.make_button("AKTİF", 17, "emerald", 14, "check")
+		eq_btn.disabled = true
+		eq_btn.custom_minimum_size = Vector2(138, 48)
+		hb.add_child(eq_btn)
+	elif unlocked:
+		var use_btn := ThemeManager.make_button("KUŞAN", 18, "gold", 14, "palette")
+		use_btn.custom_minimum_size = Vector2(138, 48)
+		use_btn.pressed.connect(func() -> void:
+			AudioManager.play_sfx("ui_click")
+			GameState.unlock_and_equip_skin(skin_id, 0)
+			_rebuild_shop.call_deferred()
+		)
+		hb.add_child(use_btn)
+	else:
+		var buy_btn := ThemeManager.make_button("%d" % cost, 19, "amber_solid" if can_afford else "stone", 14, "coin")
+		buy_btn.custom_minimum_size = Vector2(138, 48)
+		buy_btn.disabled = not can_afford
+		buy_btn.pressed.connect(func() -> void:
+			if GameState.unlock_and_equip_skin(skin_id, cost):
+				AudioManager.play_sfx("purchase")
+				_rebuild_shop.call_deferred()
+			else:
+				AudioManager.play_sfx("cancel")
+		)
+		hb.add_child(buy_btn)
+
+	card.add_child(hb)
+	return card
+
+
 func _make_theme_card(theme_id: String) -> PanelContainer:
 	var t_data: Dictionary = ThemeManager.get_theme_data(theme_id)
 	var cost: int = int(t_data["cost"])
@@ -390,7 +469,7 @@ func _make_theme_card(theme_id: String) -> PanelContainer:
 	)
 	hb.add_child(swatch)
 
-	var name_lbl := ThemeManager.make_label(str(t_data["name"]).to_upper(), 20, "gold_light" if equipped else "text_main")
+	var name_lbl := ThemeManager.make_label(ThemeManager.tr_upper(ThemeManager.localize(str(t_data["name"]))), 20, "gold_light" if equipped else "text_main")
 	# Kart, temanın kendi rengindedir (açık modda koyu temalar koyu satır): yazı rengi o zemine göre seçilir.
 	name_lbl.add_theme_color_override("font_color", Color("#FDF4E7") if card_bg.get_luminance() < 0.45 else Color("#4A2E22"))
 	name_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -504,32 +583,34 @@ func _make_starter_card() -> PanelContainer:
 
 func _make_vip_card() -> PanelContainer:
 	var card := PanelContainer.new()
-	card.add_theme_stylebox_override(
-		"panel",
-		ThemeManager.make_card_style(Color("#2A1450"), Color("#C084FC"), 18, 18, 16)
-	)
+	var vip_sb := ThemeManager.make_card_style(Color("#2A1450"), Color("#FACC15") if GameState.vip else Color("#C084FC"), 18, 18, 16)
+	if GameState.vip:
+		vip_sb.set_border_width_all(3)
+		vip_sb.shadow_color = Color(0.98, 0.80, 0.25, 0.36)
+		vip_sb.shadow_size = 16
+	card.add_theme_stylebox_override("panel", vip_sb)
 	var vb := VBoxContainer.new()
 	vb.add_theme_constant_override("separation", 8)
 	var head := HBoxContainer.new()
 	head.add_theme_constant_override("separation", 12)
 	head.add_child(ThemeManager.make_icon("star", 40, "gold_light"))
-	var title := ThemeManager.make_label("VIP", 30, "gold_light")
+	var title := ThemeManager.make_label("✦ VIP ✦" if GameState.vip else "VIP", 30, "gold_light")
 	title.add_theme_color_override("font_color", Color("#FDE68A"))  # koyu mor zeminde okunur altın
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(title)
 	if GameState.vip:
-		var active := ThemeManager.make_label("AKTİF ✓", 18, "text_main", true)
-		active.add_theme_color_override("font_color", Color("#86EFAC"))
+		var active := ThemeManager.make_label("★ VIP ÜYE ★", 18, "text_main", true)
+		active.add_theme_color_override("font_color", Color("#FDE047"))
 		head.add_child(active)
 	vb.add_child(head)
-	for line in ["Oyun arası reklam yok", "Reklam Yolu'nun bütün ödülleri hemen açılır", "Her gün 1 VIP Çarkı: hediye çarkından çok daha büyük ödüller"]:
+	for line in ["Oyun arası reklam yok", "Reklam Yolu'nun bütün ödülleri hemen açılır", "Her gün 1 VIP Çarkı: günlük çarktan ~4,5 kat daha büyük ödüller + VIP şovu", "Haftalık temalı VIP Paylaşım Bayrağı (7 günde 1 değiştirme)"]:
 		var l := ThemeManager.make_label("✓  " + ThemeManager.localize(line), 18, "text_main")
 		l.add_theme_color_override("font_color", Color("#F3E8FF"))
 		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		vb.add_child(l)
 	if GameState.vip:
 		var can_spin: bool = GameState.is_vip_wheel_available()
-		var spin_btn := ThemeManager.make_button("VIP ÇARKINI ÇEVİR" if can_spin else "YARIN YENİ ÇEVİRME", 20, "purple" if can_spin else "stone", 14, "gift")
+		var spin_btn := ThemeManager.make_button("✦ VIP ÇARKINI ÇEVİR ✦" if can_spin else "YARIN YENİ ÇEVİRME", 20, "purple" if can_spin else "stone", 14, "gift")
 		spin_btn.custom_minimum_size = Vector2(0, 58)
 		spin_btn.disabled = not can_spin
 		spin_btn.pressed.connect(func() -> void:
@@ -538,6 +619,11 @@ func _make_vip_card() -> PanelContainer:
 				_rebuild_shop.call_deferred()
 		)
 		vb.add_child(spin_btn)
+		if can_spin and not JuicyEffectsManager.reduced_motion():
+			spin_btn.resized.connect(func() -> void: spin_btn.pivot_offset = spin_btn.size * 0.5)
+			var tw_v := spin_btn.create_tween().set_loops()
+			tw_v.tween_property(spin_btn, "scale", Vector2(1.025, 1.025), 0.75).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+			tw_v.tween_property(spin_btn, "scale", Vector2.ONE, 0.75).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	else:
 		var price: String = BillingManager.get_formatted_price(BillingManager.SKU_VIP, "VIP OL")
 		var buy := ThemeManager.make_button(price, 22, "purple", 14, "star")
@@ -546,7 +632,8 @@ func _make_vip_card() -> PanelContainer:
 			buy.disabled = true
 			BillingManager.purchase_product(BillingManager.SKU_VIP, func(ok: bool) -> void:
 				if ok:
-					AudioManager.play_sfx("purchase")
+					AudioManager.play_new_best()
+					JuicyEffectsManager.play_record_confetti()
 				_rebuild_shop.call_deferred()
 			)
 		)
@@ -557,17 +644,126 @@ func _make_vip_card() -> PanelContainer:
 	odds_btn.custom_minimum_size = Vector2(240, 40)
 	odds_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	odds_btn.pressed.connect(func() -> void:
+		if _odds_modal != null and is_instance_valid(_odds_modal):
+			return
 		AudioManager.play_ui_click()
 		var m: Control = load("res://scripts/NoticeModal.gd").new()
 		m.title_text = "VIP ÇARKI ORANLARI"
 		m.body_lines = load("res://scripts/GiftWheel.gd").odds_lines(true)
 		m.primary_text = "TAMAM"
 		m.icon_name = "gift"
+		_odds_modal = m
+		m.tree_exited.connect(func() -> void:
+			if _odds_modal == m:
+				_odds_modal = null
+		)
 		add_child(m)
 	)
 	vb.add_child(odds_btn)
 	card.add_child(vb)
 	return card
+
+
+func _make_daily_wheel_card() -> PanelContainer:
+	var can_spin: bool = GameState.is_daily_wheel_available()
+	var card := _make_shop_card(can_spin, 16, 12)
+	var hb := HBoxContainer.new()
+	hb.add_theme_constant_override("separation", 12)
+
+	var ic := ThemeManager.make_icon("gift", 36, "gold_light" if can_spin else "text_dim")
+	ic.custom_minimum_size = Vector2(46, 0)
+	hb.add_child(ic)
+
+	var vb := VBoxContainer.new()
+	vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	vb.alignment = BoxContainer.ALIGNMENT_CENTER
+	vb.add_theme_constant_override("separation", 2)
+	vb.add_child(ThemeManager.make_label("GÜNLÜK ÇARK", 21, "gold_light" if can_spin else "text_main"))
+	var sub := ThemeManager.make_label("Her gün 1 ücretsiz çevirme · Mütevazı ödüller", 14, "text_dim")
+	sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	vb.add_child(sub)
+	hb.add_child(vb)
+
+	var spin_btn := ThemeManager.make_button("ÇEVİR" if can_spin else "YARIN", 18, "emerald" if can_spin else "stone", 14, "gift")
+	spin_btn.custom_minimum_size = Vector2(138, 50)
+	spin_btn.disabled = not can_spin
+	spin_btn.pressed.connect(func() -> void:
+		spin_btn.disabled = true
+		if not AdManager.show_daily_wheel(func() -> void: _rebuild_shop.call_deferred()):
+			_rebuild_shop.call_deferred()
+	)
+	hb.add_child(spin_btn)
+
+	card.add_child(hb)
+	return card
+
+
+func _make_weekly_vip_banners_section() -> VBoxContainer:
+	var sec := VBoxContainer.new()
+	sec.add_theme_constant_override("separation", 10)
+	var head_hb := HBoxContainer.new()
+	var h_lbl := ThemeManager.make_title("HAFTALIK VIP BAYRAKLARI", 23, "gold_light", false)
+	h_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head_hb.add_child(h_lbl)
+	var cd_days: int = GameState.days_until_vip_banner_change()
+	var cd_txt: String = (ThemeManager.localize("%d gün kaldı") % cd_days) if (GameState.vip and cd_days > 0) else ThemeManager.localize("7 günde 1 · VIP'ye dahil")
+	head_hb.add_child(ThemeManager.make_label(cd_txt, 14, "text_dim"))
+	sec.add_child(head_hb)
+
+	var weekly_ids: Array = GameState.get_weekly_vip_banners()
+	for bid_var in weekly_ids:
+		var bid: String = str(bid_var)
+		var bdata: Dictionary = GameState.get_vip_banner_data(bid)
+		var equipped: bool = GameState.vip and (GameState.active_vip_banner == bid)
+		var card := _make_shop_card(equipped, 14, 10)
+		var hb := HBoxContainer.new()
+		hb.add_theme_constant_override("separation", 12)
+
+		var prev := Control.new()
+		prev.custom_minimum_size = Vector2(96, 52)
+		prev.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		prev.draw.connect(func() -> void:
+			InviteCardModalScript.draw_banner_preview(prev, Rect2(Vector2.ZERO, prev.size), bdata, 0.4, true)
+		)
+		hb.add_child(prev)
+
+		var info_vb := VBoxContainer.new()
+		info_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		info_vb.alignment = BoxContainer.ALIGNMENT_CENTER
+		info_vb.add_theme_constant_override("separation", 2)
+		info_vb.add_child(ThemeManager.make_label(str(bdata.get("name", bid)), 18, "gold_light" if equipped else "text_main"))
+		info_vb.add_child(ThemeManager.make_label(str(bdata.get("theme", "")), 14, "text_dim"))
+		hb.add_child(info_vb)
+
+		if equipped:
+			var eq_b := ThemeManager.make_button("AKTİF", 16, "emerald", 12, "check")
+			eq_b.disabled = true
+			eq_b.custom_minimum_size = Vector2(130, 48)
+			hb.add_child(eq_b)
+		elif GameState.vip:
+			var can_chg: bool = GameState.can_change_vip_banner()
+			var use_b := ThemeManager.make_button("KUŞAN" if can_chg else (ThemeManager.localize("%d GÜN") % cd_days), 16, "purple" if can_chg else "stone", 12, "star")
+			use_b.disabled = not can_chg
+			use_b.custom_minimum_size = Vector2(130, 48)
+			use_b.pressed.connect(func() -> void:
+				var res: Dictionary = GameState.equip_vip_banner(bid)
+				if bool(res.get("ok", false)):
+					AudioManager.play_new_best()
+					JuicyEffectsManager.play_record_confetti()
+					_rebuild_shop.call_deferred()
+				else:
+					AudioManager.play_invalid()
+			)
+			hb.add_child(use_b)
+		else:
+			var lock_b := ThemeManager.make_button("VIP", 16, "stone", 12, "star")
+			lock_b.disabled = true
+			lock_b.custom_minimum_size = Vector2(130, 48)
+			hb.add_child(lock_b)
+
+		card.add_child(hb)
+		sec.add_child(card)
+	return sec
 
 
 func _make_ad_road_card() -> PanelContainer:

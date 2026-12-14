@@ -1,7 +1,6 @@
 extends Node
 const SafeSave := preload("res://scripts/SafeSave.gd")
 const AdMobBackendScript := preload("res://scripts/platform/AdMobBackend.gd")
-const SdkConfig := preload("res://scripts/platform/SdkConfig.gd")
 ## Reklam yöneticisi (yer tutucu). Gerçek reklam SDK'sı (AdMob, AppLovin vb.)
 ## eklendiğinde sadece _play_test_ad() değişir; oyunun geri kalanı aynı kalır.
 ##
@@ -36,8 +35,6 @@ const DAILY_SHOP_REWARDED_LIMIT: int = 4  # x60 altın
 
 # Google AdMob Yayın Yapılandırması: gerçek kimlikler config/sdk_config.json dosyasından okunur;
 # debug derlemede daima Google test kimlikleri kullanılır (scripts/platform/SdkConfig.gd).
-const ADMOB_REWARDED_UNIT_ID: String = "ca-app-pub-3940256099942544/5224354917"
-const ADMOB_INTERSTITIAL_UNIT_ID: String = "ca-app-pub-3940256099942544/5354046379"
 var _admob_singleton: Object = null
 var _admob_backend: Node = null
 
@@ -299,7 +296,8 @@ func on_game_end_continue(then_do: Callable, declined_rewarded: bool = false) ->
 		_play_seconds_since_decline = 0.0
 	if not _should_show_interstitial():
 		_save()
-		then_do.call()
+		if then_do.is_valid():
+			then_do.call()
 		return
 	_run_interstitial("game_end", then_do)
 
@@ -318,7 +316,8 @@ func _run_interstitial(placement: String, then_do: Callable) -> void:
 			_roll_jitter()
 			_save()
 			_showing = false
-			then_do.call()
+			if then_do.is_valid():
+				then_do.call()
 			return
 	if _admob_backend != null and _admob_backend.is_available():
 		_admob_backend.set_personalized_ads(AnalyticsManager.can_request_personalized_ads())
@@ -382,7 +381,8 @@ func _show_gift_wheel(then_do: Callable) -> void:
 		layer.queue_free()
 		_show_pending_notices(func() -> void:
 			_showing = false
-			then_do.call()
+			if then_do.is_valid():
+				then_do.call()
 		)
 	)
 
@@ -407,6 +407,30 @@ func show_vip_wheel(then_do: Callable = Callable()) -> bool:
 			then_do.call()
 	)
 	AnalyticsManager.log_event("vip_wheel_open", {})
+	return true
+
+
+## Herkese açık günlük ücretsiz çark (reklam yok, VIP Çarkı'ndan çok daha düşük ödüllü).
+func show_daily_wheel(then_do: Callable = Callable()) -> bool:
+	if not GameState.is_daily_wheel_available() or _showing:
+		return false
+	_showing = true
+	GameState.mark_daily_wheel_used()
+	var layer := CanvasLayer.new()
+	layer.layer = 91
+	var wheel: Control = GiftWheelScript.new()
+	wheel.vip_mode = false
+	wheel.daily_mode = true
+	wheel.set_anchors_preset(Control.PRESET_FULL_RECT)
+	layer.add_child(wheel)
+	get_tree().root.add_child(layer)
+	wheel.closed.connect(func() -> void:
+		layer.queue_free()
+		_showing = false
+		if then_do.is_valid():
+			then_do.call()
+	)
+	AnalyticsManager.log_event("daily_wheel_open", {})
 	return true
 
 
@@ -671,12 +695,6 @@ func _claim_milestones(force_all: bool) -> bool:
 	return milestone_unlocked
 
 
-func _grant_booster(bid: String, amount: int) -> void:
-	GameState.add_free_booster(bid, amount)
-	GameState.save_game()
-	GameState.state_updated.emit()
-
-
 ## Günün ilk açılışında bedava güçlendiricileri verir. Verilenlerin açıklamalarını döndürür.
 ## (Açıldığı gün zaten verildiği için o gün ikinci kez verilmez.)
 func claim_daily_perks() -> Array:
@@ -762,7 +780,8 @@ func pop_gift_notice() -> Dictionary:
 func _show_pending_notices(then_do: Callable) -> void:
 	var notes: Array = pop_notices()
 	if notes.is_empty():
-		then_do.call()
+		if then_do.is_valid():
+			then_do.call()
 		return
 	var layer := CanvasLayer.new()
 	layer.layer = 92
@@ -779,7 +798,8 @@ func _show_pending_notices(then_do: Callable) -> void:
 	get_tree().root.add_child(layer)
 	m.closed.connect(func() -> void:
 		layer.queue_free()
-		then_do.call()
+		if then_do.is_valid():
+			then_do.call()
 	)
 
 

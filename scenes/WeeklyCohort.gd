@@ -46,7 +46,7 @@ func _ready() -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
 		AudioManager.play_sfx("ui_click")
-		get_tree().change_scene_to_file.call_deferred("res://scenes/MainMenu.tscn")
+		ThemeManager.change_scene_smooth("res://scenes/MainMenu.tscn")
 
 
 func _build_ui() -> void:
@@ -60,7 +60,7 @@ func _build_ui() -> void:
 	var top_bar := HBoxContainer.new()
 	top_bar.add_theme_constant_override("separation", 10)
 	var back_btn := ThemeManager.make_back_button(func() -> void:
-		get_tree().change_scene_to_file("res://scenes/MainMenu.tscn")
+		ThemeManager.change_scene_smooth("res://scenes/MainMenu.tscn")
 	)
 	top_bar.add_child(back_btn)
 	var title_lbl := ThemeManager.make_title("LİG", 36, "gold_light", true)
@@ -121,7 +121,7 @@ func _build_ui() -> void:
 	_tier_buttons.clear()
 	for i in range(GameState.LEAGUE_TIERS.size()):
 		var t_cfg: Dictionary = GameState.LEAGUE_TIERS[i]
-		var tb := ThemeManager.make_button(str(t_cfg["name"]).to_upper(), 13, "stone", 16)
+		var tb := ThemeManager.make_button(ThemeManager.tr_upper(ThemeManager.localize(str(t_cfg["name"]))), 13, "stone", 16)
 		tb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		tb.custom_minimum_size = Vector2(0, 40)
 		var cap_i: int = i
@@ -137,7 +137,7 @@ func _build_ui() -> void:
 	# Liste (podyum listenin en üstünde, birlikte kayar)
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	ThemeManager.enable_touch_scroll(scroll)
 	var list_vb := VBoxContainer.new()
 	list_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	list_vb.add_theme_constant_override("separation", 8)
@@ -159,7 +159,7 @@ func _build_ui() -> void:
 	clan_btn.custom_minimum_size = Vector2(170, 70)
 	clan_btn.pressed.connect(func() -> void:
 		AudioManager.play_sfx("ui_click")
-		get_tree().change_scene_to_file("res://scenes/ClanScene.tscn")
+		ThemeManager.change_scene_smooth("res://scenes/ClanScene.tscn")
 	)
 	bot_row.add_child(clan_btn)
 	var play_btn := ThemeManager.make_button("OYNA", 28, "danger", 22, "play")
@@ -169,7 +169,7 @@ func _build_ui() -> void:
 		AudioManager.play_sfx("ui_click")
 		GameState.active_mode = GameState.PlayMode.CAMPAIGN
 		GameState.selected_stage = GameState.unlocked_stage
-		get_tree().change_scene_to_file("res://scenes/GameScene.tscn")
+		ThemeManager.change_scene_smooth("res://scenes/GameScene.tscn")
 	)
 	bot_row.add_child(play_btn)
 	main_vbox.add_child(bot_row)
@@ -211,7 +211,7 @@ func _refresh_standings() -> void:
 		for i in range(_tier_buttons.size()):
 			_style_tab(_tier_buttons[i], i == _viewing_tier, "purple")
 		_league_lbl.text = ThemeManager.localize("SENİN LİGİN") if _viewing_tier == GameState.cohort_tier_index else ThemeManager.localize("LİG")
-		_rank_lbl.text = ThemeManager.localize(str(tier_cfg["name"]).to_upper())
+		_rank_lbl.text = ThemeManager.tr_upper(ThemeManager.localize(str(tier_cfg["name"])))
 		if _viewing_tier == GameState.cohort_tier_index:
 			_pts_lbl.text = "#%d  ·  %d LP" % [_find_player_rank(standings), GameState.weekly_points]
 		else:

@@ -74,13 +74,14 @@ func _ready() -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
 		AudioManager.play_sfx("ui_click")
-		get_tree().change_scene_to_file.call_deferred("res://scenes/MainMenu.tscn")
+		ThemeManager.change_scene_smooth("res://scenes/MainMenu.tscn")
 
 
 func _process(delta: float) -> void:
+	if _arrow == null or ThemeManager.reduced_motion:
+		return
 	_time += delta
-	if _arrow != null:
-		_arrow.position = _arrow_base + Vector2(0, sin(_time * 4.0) * 6.0)
+	_arrow.position = _arrow_base + Vector2(0, sin(_time * 4.0) * 6.0)
 
 
 func _build_ui() -> void:
@@ -94,7 +95,7 @@ func _build_ui() -> void:
 	var top_bar := HBoxContainer.new()
 	top_bar.add_theme_constant_override("separation", 10)
 	var back_btn := ThemeManager.make_back_button(func() -> void:
-		get_tree().change_scene_to_file("res://scenes/MainMenu.tscn")
+		ThemeManager.change_scene_smooth("res://scenes/MainMenu.tscn")
 	)
 	top_bar.add_child(back_btn)
 	var title_lbl := ThemeManager.make_title("MACERA", 30, "gold_light", true)
@@ -130,10 +131,8 @@ func _build_ui() -> void:
 
 	_scroll = ScrollContainer.new()
 	_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_ALWAYS
 	_scroll.follow_focus = false
-	_scroll.scroll_deadzone = 8
+	ThemeManager.enable_touch_scroll(_scroll)
 	_map = Control.new()
 	_map.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_map.mouse_filter = Control.MOUSE_FILTER_PASS
@@ -171,7 +170,7 @@ func _rebuild_chapter() -> void:
 		_map.add_child(node)
 		_nodes[st] = node
 	_map.move_child(_arrow, -1)
-	var biome: String = ThemeManager.localize(LevelGenerator.get_biome_name_for_stage(_first)).to_upper()
+	var biome: String = ThemeManager.tr_upper(ThemeManager.localize(LevelGenerator.get_biome_name_for_stage(_first)))
 	_chapter_lbl.text = "%s  ·  %d-%d" % [biome, _first, _last]
 	_prev_btn.disabled = _chapter <= 0
 	_next_btn.disabled = _last >= GameState.MAX_CAMPAIGN_STAGE
@@ -189,6 +188,8 @@ func _set_chapter(c: int, from_top: bool) -> void:
 	_chapter = nc
 	_rebuild_chapter()
 	await get_tree().process_frame
+	if not is_instance_valid(self) or _scroll == null or _map == null:
+		return
 	_scroll.scroll_vertical = 0 if from_top else int(_map.custom_minimum_size.y)
 	_map.queue_redraw()
 
@@ -375,7 +376,7 @@ func _draw_map() -> void:
 		var cy: float = _node_center(st).y
 		_map.draw_rect(Rect2(Vector2(0, cy - ROW_H * 0.5), Vector2(w, ROW_H + 1)), g.lightened(0.02 if st % 2 == 0 else 0.0), true)
 	if min_st == _first:
-		_map.draw_rect(Rect2(Vector2(0, _node_center(_first).y + ROW_H * 0.5 - 1), Vector2(w, BOTTOM_PAD + 4)), BIOME_GROUND[0][1 if _dark else 0], true)
+		_map.draw_rect(Rect2(Vector2(0, _node_center(_first).y + ROW_H * 0.5 - 1), Vector2(w, BOTTOM_PAD + 4)), BIOME_GROUND[_biome_idx(_first)][1 if _dark else 0], true)
 	if max_st == _last:
 		_map.draw_rect(Rect2(Vector2(0, 0), Vector2(w, TOP_PAD)), BIOME_GROUND[_biome_idx(max_st)][1 if _dark else 0], true)
 
@@ -457,7 +458,7 @@ func _draw_map() -> void:
 		if (st - 1) % STAGES_PER_BIOME != 0:
 			continue
 		var c3: Vector2 = _node_center(st)
-		var name_txt: String = ThemeManager.localize(LevelGenerator.get_biome_name_for_stage(st)).to_upper()
+		var name_txt: String = ThemeManager.tr_upper(ThemeManager.localize(LevelGenerator.get_biome_name_for_stage(st)))
 		var bw: float = 260.0
 		var r3 := Rect2(Vector2(w * 0.5 - bw * 0.5, c3.y + 66), Vector2(bw, 42))
 		ClayArt.puffy(_map, r3, td["card_bg"], 21.0, 5.0)
@@ -470,7 +471,11 @@ func _scroll_to_stage(st: int) -> void:
 		_chapter = want
 		_rebuild_chapter()
 	await get_tree().process_frame
+	if not is_instance_valid(self):
+		return
 	await get_tree().process_frame
+	if not is_instance_valid(self) or _scroll == null or _map == null:
+		return
 	_layout_nodes()
 	var c: Vector2 = _node_center(clampi(st, _first, _last))
 	_scroll.scroll_vertical = int(maxf(0.0, c.y - _scroll.size.y * 0.6))
@@ -481,4 +486,4 @@ func _launch_stage(stage_num: int) -> void:
 	GameState.active_mode = GameState.PlayMode.CAMPAIGN
 	GameState.selected_stage = clampi(stage_num, 1, GameState.MAX_CAMPAIGN_STAGE)
 	GameState.campaign_page = int((GameState.selected_stage - 1) / STAGES_PER_BIOME)
-	get_tree().change_scene_to_file("res://scenes/GameScene.tscn")
+	ThemeManager.change_scene_smooth("res://scenes/GameScene.tscn")

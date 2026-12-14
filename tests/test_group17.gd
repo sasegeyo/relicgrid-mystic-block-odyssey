@@ -180,8 +180,8 @@ func _run() -> void:
 	# =========================================================================
 	# 4. MİSTİK UNVAN, LİG ALTIN FORMÜLÜ VE SAAT GERİ ALMA GÜVENLİĞİ
 	# =========================================================================
-	_assert(gs.league_week_reward(1, 0) == 250, "league_week_reward Bronz 1. = 250 değişmedi")
-	_assert(gs.league_week_reward(1, 1) == 313, "league_week_reward Gümüş 1. = 313 değişmedi")
+	_assert(gs.league_week_reward(1, 0) == 50, "league_week_reward Bronz 1. = 50")
+	_assert(gs.league_week_reward(1, 1) == 63, "league_week_reward Gümüş 1. = 63")
 
 	# Zümrüt (3) -> Mistik (4) terfi: kalıcı "Mistik Usta" unvanı açılmalı
 	var prev_mystic: String = _prev_week_id(gs, 2)

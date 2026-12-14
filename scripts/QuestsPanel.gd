@@ -7,6 +7,16 @@ var _list_vb: VBoxContainer
 var _timer_lbl: Label
 var _done_count_lbl: Label
 var _first_build: bool = true
+var _closed_once: bool = false
+
+
+func _close_panel() -> void:
+	if _closed_once:
+		return
+	_closed_once = true
+	AudioManager.play_ui_click()
+	closed.emit()
+	queue_free()
 
 
 func _ready() -> void:
@@ -26,6 +36,8 @@ func _ready() -> void:
 	var dialog := ThemeManager.make_card_panel(true, 28, 28)
 	dialog.custom_minimum_size = Vector2(664, 0)
 	center.add_child(dialog)
+	ThemeManager.bind_backdrop_close(center, dialog, _close_panel)
+	ThemeManager.animate_modal_open(dialog, bg)
 
 	var vb := VBoxContainer.new()
 	vb.add_theme_constant_override("separation", 20)
@@ -41,11 +53,7 @@ func _ready() -> void:
 
 	var close_btn := ThemeManager.make_button("", 24, "stone", 16, "close")
 	close_btn.custom_minimum_size = Vector2(64, 64)
-	close_btn.pressed.connect(func() -> void:
-		AudioManager.play_ui_click()
-		closed.emit()
-		queue_free()
-	)
+	close_btn.pressed.connect(_close_panel)
 	header.add_child(close_btn)
 	vb.add_child(header)
 
@@ -70,9 +78,7 @@ func _ready() -> void:
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
-		AudioManager.play_ui_click()
-		closed.emit()
-		queue_free()
+		_close_panel()
 
 
 func _rebuild() -> void:
@@ -88,6 +94,7 @@ func _rebuild() -> void:
 	_done_count_lbl.text = ThemeManager.localize("%d / %d Tamam" % [claimed_n, qs.size()])
 
 	for ch in _list_vb.get_children():
+		_list_vb.remove_child(ch)
 		ch.queue_free()
 
 	var cards: Array[Control] = []
@@ -106,6 +113,8 @@ func _rebuild() -> void:
 
 
 func _animate_entrance(cards: Array[Control]) -> void:
+	if ThemeManager.reduced_motion:
+		return
 	for i in range(cards.size()):
 		var c: Control = cards[i]
 		c.modulate.a = 0.0

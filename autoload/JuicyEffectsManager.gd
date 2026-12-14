@@ -120,8 +120,28 @@ var _burst_cursor: int = 0
 const BURST_POOL_SIZE: int = 24
 
 var _shatter_pool: Array[Sprite2D] = []
+var _shatter_tweens: Array[Tween] = []
 var _shatter_cursor: int = 0
 const SHATTER_POOL_SIZE: int = 64
+
+
+func clear_active_fx() -> void:
+	_shake_intensity = 0.0
+	_shake_duration = 0.0
+	_shake_elapsed = 0.0
+	if _active_camera != null and is_instance_valid(_active_camera):
+		_active_camera.offset = Vector2.ZERO
+	Engine.time_scale = 1.0
+	for i in range(_shatter_tweens.size()):
+		if _shatter_tweens[i] != null and _shatter_tweens[i].is_valid():
+			_shatter_tweens[i].kill()
+		_shatter_tweens[i] = null
+	for sp in _shatter_pool:
+		if is_instance_valid(sp):
+			sp.visible = false
+	for bp in _burst_pool:
+		if is_instance_valid(bp):
+			bp.emitting = false
 
 
 func _ensure_shatter_pool() -> void:
@@ -133,6 +153,7 @@ func _ensure_shatter_pool() -> void:
 		sp.visible = false
 		_fx_layer.add_child(sp)
 		_shatter_pool.append(sp)
+		_shatter_tweens.append(null)
 
 
 ## Block Blast tarzı 4'lü dönen küp parçalanma efekti (sıfır tahsisli 64'lü havuz, 60 FPS).
@@ -154,8 +175,11 @@ func shatter_tile_at(world_pos: Vector2, tile_size: float, color: Color) -> void
 		Vector2(quad_sz * 0.52, quad_sz * 0.52)
 	]
 	for q in range(4):
-		var sp: Sprite2D = _shatter_pool[_shatter_cursor]
+		var slot_idx: int = _shatter_cursor
+		var sp: Sprite2D = _shatter_pool[slot_idx]
 		_shatter_cursor = (_shatter_cursor + 1) % _shatter_pool.size()
+		if slot_idx < _shatter_tweens.size() and _shatter_tweens[slot_idx] != null and _shatter_tweens[slot_idx].is_valid():
+			_shatter_tweens[slot_idx].kill()
 		var start_p: Vector2 = world_pos + offsets[q]
 		sp.position = start_p
 		sp.rotation = 0.0
@@ -169,6 +193,8 @@ func shatter_tile_at(world_pos: Vector2, tile_size: float, color: Color) -> void
 		var spin: float = (-1.0 if q % 2 == 0 else 1.0) * randf_range(4.5, 9.5)
 		var dur: float = randf_range(0.34, 0.46)
 		var tw := sp.create_tween()
+		if slot_idx < _shatter_tweens.size():
+			_shatter_tweens[slot_idx] = tw
 		tw.set_parallel(true)
 		tw.tween_method(func(t: float) -> void:
 			if not is_instance_valid(sp):

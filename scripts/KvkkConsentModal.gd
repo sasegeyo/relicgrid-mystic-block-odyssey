@@ -56,7 +56,7 @@ func _build_ui() -> void:
 
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	ThemeManager.enable_touch_scroll(scroll)
 
 	var full_text: String = (
 		"6698 sayılı KVKK ve Google Play Gizlilik Politikası kapsamında:\n\n"

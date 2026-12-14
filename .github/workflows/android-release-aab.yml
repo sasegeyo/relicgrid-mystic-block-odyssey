@@ -1,4 +1,4 @@
-name: Build RelicGrid Signed Android AAB (Release)
+name: Build RelicGrid Signed Android AAB (Play Store Release)
 on:
   workflow_dispatch:
     inputs:
@@ -27,7 +27,7 @@ jobs:
           distribution: temurin
           java-version: '17'
       - uses: android-actions/setup-android@v4
-      - name: Install Android SDK 35 tools
+      - name: Install Android SDK 36 tools
         shell: bash
         run: |
           set -euo pipefail
@@ -48,6 +48,23 @@ jobs:
           unzip -q "$RUNNER_TEMP/templates.tpz" -d "$RUNNER_TEMP/templates"
           cp -r "$RUNNER_TEMP/templates/templates/"* "$template_dir/"
           godot --version
+      - name: Run full headless test suite (release gate)
+        shell: bash
+        run: |
+          set -euo pipefail
+          GODOT=godot bash tests/run_all.sh
+      - name: Inject production SDK config (optional GitHub Secret)
+        shell: bash
+        env:
+          SDK_CONFIG_JSON: ${{ secrets.SDK_CONFIG_JSON }}
+        run: |
+          set -euo pipefail
+          if [ -n "$SDK_CONFIG_JSON" ]; then
+            echo "$SDK_CONFIG_JSON" > config/sdk_config.json
+            echo "Production config/sdk_config.json injected from secret."
+          else
+            echo "::warning::SDK_CONFIG_JSON secret tanımlı değil; mevcut config/sdk_config.json kullanılıyor."
+          fi
       - name: Install Android Gradle Build Template
         shell: bash
         run: |
@@ -56,7 +73,6 @@ jobs:
           if [ ! -d "android/build" ] && [ -f "$template_dir/android_source.zip" ]; then
             mkdir -p android/build
             unzip -q "$template_dir/android_source.zip" -d android/build
-            # Godot, Gradle derlemesi için şablon sürümünü ve .gdignore dosyasını ister.
             echo "$GODOT_VERSION.stable" > android/.build_version
             touch android/build/.gdignore
           fi

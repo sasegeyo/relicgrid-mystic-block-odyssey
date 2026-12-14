@@ -240,7 +240,7 @@ func _run() -> void:
 
 	_assert(SafeSaveCls.write_json(test_path, {"ver": 1, "ok": true}), "SafeSave 1. yazım başarılı")
 	_assert(SafeSaveCls.write_json(test_path, {"ver": 2, "ok": true}), "SafeSave 2. yazım başarılı (.bak oluştu)")
-	var bak_before: Variant = JSON.parse_string(FileAccess.get_file_as_string(test_path + ".bak"))
+	var bak_before: Variant = SafeSaveCls.read_json_single(test_path + ".bak", test_path)
 	_assert(bak_before is Dictionary and int(bak_before.get("ver", 0)) == 1, "SafeSave .bak her kayıtta döndü (ver=1)")
 
 	# Asıl dosyayı boz
@@ -250,7 +250,7 @@ func _run() -> void:
 
 	# Yeni kayıt yaz -> bozuk dosya .corrupt olmalı, .bak hala ver=1 (sağlam) kalmalı!
 	_assert(SafeSaveCls.write_json(test_path, {"ver": 3, "ok": true}), "SafeSave bozuk dosya varken yeni yazım başarılı")
-	var bak_after: Variant = JSON.parse_string(FileAccess.get_file_as_string(test_path + ".bak"))
+	var bak_after: Variant = SafeSaveCls.read_json_single(test_path + ".bak", test_path)
 	_assert(bak_after is Dictionary and int(bak_after.get("ver", 0)) == 1, "Bozuk asıl dosya sağlam .bak'ın üzerine YAZILMADI (hala ver=1)")
 	_assert(FileAccess.file_exists(test_path + ".corrupt"), "Bozuk asıl dosya .corrupt olarak saklandı")
 	SafeSaveCls.remove(test_path)

@@ -26,23 +26,23 @@ const FREE_MILESTONES: Dictionary = {
 	10: {"type": "booster", "id": "refresh", "amount": 1},
 	15: {"type": "booster", "id": "rotate", "amount": 1},
 	20: {"type": "booster", "id": "bomb", "amount": 1},
-	25: {"type": "coins", "amount": 400},
+	25: {"type": "coins", "amount": 100},
 	30: {"type": "booster", "id": "hammer", "amount": 2},
 	35: {"type": "booster", "id": "refresh", "amount": 2},
 	40: {"type": "booster", "id": "bomb", "amount": 2},
 	45: {"type": "booster", "id": "rotate", "amount": 2},
-	50: {"type": "coins", "amount": 1000}
+	50: {"type": "coins", "amount": 250}
 }
 const PREMIUM_MILESTONES: Dictionary = {
 	5: {"type": "booster", "id": "bomb", "amount": 2},
 	10: {"type": "booster", "id": "hammer", "amount": 3},
 	15: {"type": "theme", "id": "obsidian_gold"},
 	20: {"type": "booster", "id": "rotate", "amount": 3},
-	25: {"type": "coins", "amount": 1000},
+	25: {"type": "coins", "amount": 300},
 	30: {"type": "booster", "id": "bomb", "amount": 3},
 	35: {"type": "booster", "id": "refresh", "amount": 3},
 	40: {"type": "booster", "id": "hammer", "amount": 4},
-	45: {"type": "coins", "amount": 1500},
+	45: {"type": "coins", "amount": 500},
 	50: {"type": "theme", "id": "glacier_rune"}
 }
 
@@ -57,10 +57,17 @@ const MAX_APPLIED_XP_TXS: int = 1000
 var first_seen_epoch_day: int = -1
 var catchup_until_epoch_day: int = -1
 var _test_epoch_day_override: int = -1
+var _loaded_once: bool = false
+
+
+func _ensure_loaded() -> void:
+	if not _loaded_once:
+		_loaded_once = true
+		_load()
 
 
 func _ready() -> void:
-	_load()
+	_ensure_loaded()
 	_ensure_mid_season_catchup()
 	_sync_season()
 
@@ -241,6 +248,7 @@ func award_game_xp(total_score: int, won: bool, stars: int = 0, first_daily: boo
 ## Altın (GameState.apply_reward_once) ve XP ayrı dosyalarda olduğundan her biri kendi
 ## kimliğiyle korunur: arada uygulama kapanırsa tekrar almada eksik olan tamamlanır.
 func add_bonus_xp_once(tx_id: String, amount: int) -> bool:
+	_ensure_loaded()
 	if tx_id == "" or applied_xp_txs.has(tx_id):
 		return false
 	applied_xp_txs.append(tx_id)
@@ -280,11 +288,11 @@ func get_reward(tier: int, is_premium_track: bool) -> Dictionary:
 			var cycle_p: Array = ["bomb", "hammer", "rotate", "refresh"]
 			var bid_p: String = str(cycle_p[(tier / 3) % cycle_p.size()])
 			return {"type": "booster", "id": bid_p, "amount": 1 if tier < 25 else 2}
-		return {"type": "coins", "amount": 60 + tier * 5}
+		return {"type": "coins", "amount": 15 + tier}
 
 	if FREE_MILESTONES.has(tier):
 		return FREE_MILESTONES[tier]
-	return {"type": "coins", "amount": 20 + tier * 2}
+	return {"type": "coins", "amount": 5 + int(tier / 2)}
 
 
 func is_claimed(tier: int, is_premium_track: bool) -> bool:
@@ -394,23 +402,6 @@ func get_claimable_count() -> int:
 	return n
 
 
-func _grant(reward: Dictionary) -> void:
-	match str(reward.get("type", "")):
-		"coins":
-			GameState.add_coins(int(reward.get("amount", 0)), true)
-		"booster":
-			var bid: String = str(reward.get("id", ""))
-			GameState.add_free_booster(bid, int(reward.get("amount", 1)))
-			GameState.save_game()
-			GameState.state_updated.emit()
-		"theme":
-			var tid: String = str(reward.get("id", ""))
-			if not GameState.is_theme_unlocked(tid):
-				GameState.unlocked_themes.append(tid)
-				GameState.save_game()
-				GameState.state_updated.emit()
-
-
 ## Gerçek mağaza IAP entegrasyonuna hazır Premium Pass satın alma (şimdilik ücretsiz test).
 func purchase_premium() -> bool:
 	_sync_season()
@@ -427,8 +418,39 @@ func purchase_premium() -> bool:
 ## Kayıt birleştirme: aynı karede gelen kayıt istekleri tek yazmaya iner (eskiden satır temizleyen
 ## bir hamlede 3-4 ayrı güvenli kayıt yapılıyordu ve takılma yaratıyordu). Bekleyen kayıt
 ## uygulama arka plana atılınca / kapanınca / ağaçtan çıkarken hemen yazılır.
+const AsyncSaveWriter := preload("res://scripts/AsyncSaveWriter.gd")
 const SAVE_RETRY_SEC: float = 2.0
 var _save_queued: bool = false
+var _writer: RefCounted = null
+
+
+func _ensure_writer() -> RefCounted:
+	if _writer == null:
+		_writer = AsyncSaveWriter.new()
+		_writer.on_done = func(ok: bool) -> void:
+			last_save_ok = ok
+			if not ok:
+				_on_save_failed()
+	return _writer
+
+
+func _process(_delta: float) -> void:
+	if _writer != null:
+		_writer.poll()
+
+
+func _build_save_payload() -> Dictionary:
+	return {
+		"season_id": season_id,
+		"xp": xp,
+		"premium": premium,
+		"claimed_free": claimed_free,
+		"claimed_premium": claimed_premium,
+		"applied_xp_txs": applied_xp_txs,
+		"season_archive": season_archive,
+		"first_seen_epoch_day": first_seen_epoch_day,
+		"catchup_until_epoch_day": catchup_until_epoch_day
+	}
 
 
 func _save() -> void:
@@ -439,40 +461,59 @@ func _save() -> void:
 
 
 func _flush_queued_save() -> void:
-	if _save_queued:
+	if not _save_queued:
+		return
+	_save_queued = false
+	if DisplayServer.get_name() == "headless":
 		_save_now()
+		return
+	_ensure_writer().write(SAVE_PATH, _build_save_payload())
 
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_WM_CLOSE_REQUEST or what == NOTIFICATION_EXIT_TREE:
 		if _save_queued:
 			_save_now()
+		elif _writer != null:
+			_writer.join()
 
 
 ## Hemen yazar (testler ve kritik anlar için).
 func _save_now() -> void:
 	_save_queued = false
-	var save_ok: bool = SafeSave.write_json(SAVE_PATH, {
-		"season_id": season_id,
-		"xp": xp,
-		"premium": premium,
-		"claimed_free": claimed_free,
-		"claimed_premium": claimed_premium,
-		"applied_xp_txs": applied_xp_txs,
-		"season_archive": season_archive,
-		"first_seen_epoch_day": first_seen_epoch_day,
-		"catchup_until_epoch_day": catchup_until_epoch_day
-	})
+	if _writer != null:
+		_writer.join()
+	var save_ok: bool = SafeSave.write_json(SAVE_PATH, _build_save_payload())
 	last_save_ok = save_ok
 	if not save_ok:
 		_on_save_failed()
 
 
 func _load() -> void:
+	if _writer != null:
+		_writer.join()
 	var parsed: Variant = SafeSave.read_json(SAVE_PATH)
 	if typeof(parsed) != TYPE_DICTIONARY:
 		return
-	var data: Dictionary = parsed
+	_apply_save_dict(parsed as Dictionary)
+
+
+func export_cloud_payload() -> Dictionary:
+	return _build_save_payload().duplicate(true)
+
+
+func import_cloud_payload(data: Dictionary) -> void:
+	if data.is_empty():
+		return
+	var keep_premium: bool = premium
+	_apply_save_dict(data)
+	if keep_premium:
+		premium = true
+	_save_now()
+	pass_updated.emit()
+
+
+func _apply_save_dict(data: Dictionary) -> void:
 	season_id = SafeSave.as_int(data, "season_id", -1)
 	xp = maxi(0, SafeSave.as_int(data, "xp", 0))
 	premium = SafeSave.as_bool(data, "premium", false)

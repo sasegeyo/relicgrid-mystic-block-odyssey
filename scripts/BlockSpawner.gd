@@ -10,8 +10,8 @@ extends RefCounted
 const BOARD_SIZE: int = 8
 const TRAY_SIZE: int = 3
 const MAX_SEARCH_ATTEMPTS: int = 25
-const RESCUE_OCCUPANCY_THRESHOLD: float = 0.65
-const FILTER_OVERSIZED_THRESHOLD: float = 0.70
+const RESCUE_OCCUPANCY_THRESHOLD: float = 0.55
+const FILTER_OVERSIZED_THRESHOLD: float = 0.72
 
 ## 0..1: 200 hamleden sonra hamle sayısı arttıkça PieceTray ayarlar. Büyük parçaların ağırlığı artar,
 ## "hemen satır temizleyen" kurtarıcı parçanın verilme olasılığı azalır. Güvenlik ağları (%65 kurtarma, %70 filtre) aynen kalır.
@@ -84,51 +84,51 @@ func import_rng_state(d: Dictionary) -> void:
 func _build_catalog() -> void:
 	# RelicGrid PieceLibrary ID'leriyle birebir eşleşen klasik Block Blast şekil havuzu
 	_catalog = [
-		# Küçük / Kompakt
-		BlockShape.new("mono_1", [Vector2i(0, 0)], 9.0),
-		BlockShape.new("duo_h", [Vector2i(0, 0), Vector2i(1, 0)], 12.0),
-		BlockShape.new("duo_v", [Vector2i(0, 0), Vector2i(0, 1)], 12.0),
+		# Küçük / Kompakt (1x1 ve 1x2 kırıntılar azaltıldı, büyük ve uyumlu bloklar öne çıkarıldı)
+		BlockShape.new("mono_1", [Vector2i(0, 0)], 2.5),
+		BlockShape.new("duo_h", [Vector2i(0, 0), Vector2i(1, 0)], 3.5),
+		BlockShape.new("duo_v", [Vector2i(0, 0), Vector2i(0, 1)], 3.5),
 		BlockShape.new("trio_h", [Vector2i(0, 0), Vector2i(1, 0), Vector2i(2, 0)], 13.0),
 		BlockShape.new("trio_v", [Vector2i(0, 0), Vector2i(0, 1), Vector2i(0, 2)], 13.0),
-		BlockShape.new("corner_tl", [Vector2i(0, 0), Vector2i(1, 0), Vector2i(0, 1)], 10.0),
-		BlockShape.new("corner_tr", [Vector2i(0, 0), Vector2i(1, 0), Vector2i(1, 1)], 10.0),
-		BlockShape.new("corner_bl", [Vector2i(0, 0), Vector2i(0, 1), Vector2i(1, 1)], 10.0),
-		BlockShape.new("corner_br", [Vector2i(1, 0), Vector2i(0, 1), Vector2i(1, 1)], 10.0),
-		BlockShape.new("sq_2x2", [Vector2i(0, 0), Vector2i(1, 0), Vector2i(0, 1), Vector2i(1, 1)], 14.0),
+		BlockShape.new("corner_tl", [Vector2i(0, 0), Vector2i(1, 0), Vector2i(0, 1)], 9.5),
+		BlockShape.new("corner_tr", [Vector2i(0, 0), Vector2i(1, 0), Vector2i(1, 1)], 9.5),
+		BlockShape.new("corner_bl", [Vector2i(0, 0), Vector2i(0, 1), Vector2i(1, 1)], 9.5),
+		BlockShape.new("corner_br", [Vector2i(1, 0), Vector2i(0, 1), Vector2i(1, 1)], 9.5),
+		BlockShape.new("sq_2x2", [Vector2i(0, 0), Vector2i(1, 0), Vector2i(0, 1), Vector2i(1, 1)], 16.0),
 
-		# Orta (4 hücreli klasik polyominolar)
-		BlockShape.new("quad_h", [Vector2i(0, 0), Vector2i(1, 0), Vector2i(2, 0), Vector2i(3, 0)], 8.5),
-		BlockShape.new("quad_v", [Vector2i(0, 0), Vector2i(0, 1), Vector2i(0, 2), Vector2i(0, 3)], 8.5),
-		BlockShape.new("l4_up", [Vector2i(0, 0), Vector2i(0, 1), Vector2i(0, 2), Vector2i(1, 2)], 7.5),
-		BlockShape.new("j4_up", [Vector2i(1, 0), Vector2i(1, 1), Vector2i(0, 2), Vector2i(1, 2)], 7.5),
-		BlockShape.new("l4_right", [Vector2i(0, 0), Vector2i(1, 0), Vector2i(2, 0), Vector2i(0, 1)], 7.5),
-		BlockShape.new("j4_left", [Vector2i(0, 0), Vector2i(1, 0), Vector2i(2, 0), Vector2i(2, 1)], 7.5),
-		BlockShape.new("t4_up", [Vector2i(1, 0), Vector2i(0, 1), Vector2i(1, 1), Vector2i(2, 1)], 7.0),
-		BlockShape.new("t4_down", [Vector2i(0, 0), Vector2i(1, 0), Vector2i(2, 0), Vector2i(1, 1)], 7.0),
-		BlockShape.new("z4_h", [Vector2i(0, 0), Vector2i(1, 0), Vector2i(1, 1), Vector2i(2, 1)], 6.0),
-		BlockShape.new("s4_h", [Vector2i(1, 0), Vector2i(2, 0), Vector2i(0, 1), Vector2i(1, 1)], 6.0),
+		# Orta (4 hücreli klasik polyominolar — hızlı puan ve temizleme)
+		BlockShape.new("quad_h", [Vector2i(0, 0), Vector2i(1, 0), Vector2i(2, 0), Vector2i(3, 0)], 12.0),
+		BlockShape.new("quad_v", [Vector2i(0, 0), Vector2i(0, 1), Vector2i(0, 2), Vector2i(0, 3)], 12.0),
+		BlockShape.new("l4_up", [Vector2i(0, 0), Vector2i(0, 1), Vector2i(0, 2), Vector2i(1, 2)], 10.5),
+		BlockShape.new("j4_up", [Vector2i(1, 0), Vector2i(1, 1), Vector2i(0, 2), Vector2i(1, 2)], 10.5),
+		BlockShape.new("l4_right", [Vector2i(0, 0), Vector2i(1, 0), Vector2i(2, 0), Vector2i(0, 1)], 10.5),
+		BlockShape.new("j4_left", [Vector2i(0, 0), Vector2i(1, 0), Vector2i(2, 0), Vector2i(2, 1)], 10.5),
+		BlockShape.new("t4_up", [Vector2i(1, 0), Vector2i(0, 1), Vector2i(1, 1), Vector2i(2, 1)], 8.0),
+		BlockShape.new("t4_down", [Vector2i(0, 0), Vector2i(1, 0), Vector2i(2, 0), Vector2i(1, 1)], 8.0),
+		BlockShape.new("z4_h", [Vector2i(0, 0), Vector2i(1, 0), Vector2i(1, 1), Vector2i(2, 1)], 5.0),
+		BlockShape.new("s4_h", [Vector2i(1, 0), Vector2i(2, 0), Vector2i(0, 1), Vector2i(1, 1)], 5.0),
 
-		# Büyük (%70+ dolulukta anında temizleme yapmıyorsa filtrelenir)
-		BlockShape.new("penta_h", [Vector2i(0, 0), Vector2i(1, 0), Vector2i(2, 0), Vector2i(3, 0), Vector2i(4, 0)], 4.0, true),
-		BlockShape.new("penta_v", [Vector2i(0, 0), Vector2i(0, 1), Vector2i(0, 2), Vector2i(0, 3), Vector2i(0, 4)], 4.0, true),
-		BlockShape.new("big_l_bl", [Vector2i(0, 0), Vector2i(0, 1), Vector2i(0, 2), Vector2i(1, 2), Vector2i(2, 2)], 4.5, true),
-		BlockShape.new("big_l_br", [Vector2i(2, 0), Vector2i(2, 1), Vector2i(0, 2), Vector2i(1, 2), Vector2i(2, 2)], 4.5, true),
-		BlockShape.new("big_l_tl", [Vector2i(0, 0), Vector2i(1, 0), Vector2i(2, 0), Vector2i(0, 1), Vector2i(0, 2)], 4.5, true),
-		BlockShape.new("big_l_tr", [Vector2i(0, 0), Vector2i(1, 0), Vector2i(2, 0), Vector2i(2, 1), Vector2i(2, 2)], 4.5, true),
+		# Büyük (daha sık ve uyumlu çıkar; %72+ dolulukta anında temizleme yapmıyorsa filtrelenir)
+		BlockShape.new("penta_h", [Vector2i(0, 0), Vector2i(1, 0), Vector2i(2, 0), Vector2i(3, 0), Vector2i(4, 0)], 7.5, true),
+		BlockShape.new("penta_v", [Vector2i(0, 0), Vector2i(0, 1), Vector2i(0, 2), Vector2i(0, 3), Vector2i(0, 4)], 7.5, true),
+		BlockShape.new("big_l_bl", [Vector2i(0, 0), Vector2i(0, 1), Vector2i(0, 2), Vector2i(1, 2), Vector2i(2, 2)], 7.5, true),
+		BlockShape.new("big_l_br", [Vector2i(2, 0), Vector2i(2, 1), Vector2i(0, 2), Vector2i(1, 2), Vector2i(2, 2)], 7.5, true),
+		BlockShape.new("big_l_tl", [Vector2i(0, 0), Vector2i(1, 0), Vector2i(2, 0), Vector2i(0, 1), Vector2i(0, 2)], 7.5, true),
+		BlockShape.new("big_l_tr", [Vector2i(0, 0), Vector2i(1, 0), Vector2i(2, 0), Vector2i(2, 1), Vector2i(2, 2)], 7.5, true),
 		BlockShape.new("rect_2x3", [
 			Vector2i(0, 0), Vector2i(1, 0),
 			Vector2i(0, 1), Vector2i(1, 1),
 			Vector2i(0, 2), Vector2i(1, 2)
-		], 4.5, true),
+		], 8.5, true),
 		BlockShape.new("rect_3x2", [
 			Vector2i(0, 0), Vector2i(1, 0), Vector2i(2, 0),
 			Vector2i(0, 1), Vector2i(1, 1), Vector2i(2, 1)
-		], 4.5, true),
+		], 8.5, true),
 		BlockShape.new("sq_3x3", [
 			Vector2i(0, 0), Vector2i(1, 0), Vector2i(2, 0),
 			Vector2i(0, 1), Vector2i(1, 1), Vector2i(2, 1),
 			Vector2i(0, 2), Vector2i(1, 2), Vector2i(2, 2)
-		], 3.5, true),
+		], 7.5, true),
 	]
 
 
@@ -153,7 +153,10 @@ func generate_trio(board: Array[Array], allow_rescue_boost: bool = true) -> Arra
 			if max_lines >= 2:
 				multi_candidates.append(shape)
 
-	var needs_rescue: bool = occupancy > RESCUE_OCCUPANCY_THRESHOLD + 0.15 * late_pressure and not rescue_candidates.is_empty()
+	# Tahta dolmaya yakın (%55+) oyuncunun ihtiyacına göre satır temizleyen uyumlu parça verilir;
+	# geç oyunda late_pressure arttıkça destek olasılığı kademeli olarak 0'a iner (ani duvar yerine pürüzsüz bitiş).
+	var rescue_prob: float = clampf(1.0 - maxf(0.0, (late_pressure - 0.35) / 0.45), 0.0, 1.0)
+	var needs_rescue: bool = occupancy > RESCUE_OCCUPANCY_THRESHOLD + 0.15 * late_pressure and not rescue_candidates.is_empty() and _rng.randf() < rescue_prob
 
 	for _attempt: int in range(MAX_SEARCH_ATTEMPTS):
 		var candidate: Array[BlockShape] = []
@@ -162,7 +165,7 @@ func generate_trio(board: Array[Array], allow_rescue_boost: bool = true) -> Arra
 		if needs_rescue:
 			candidate.append(_pick_rescue(rescue_candidates, multi_candidates))
 			used_rescue = true
-		elif allow_rescue_boost and not rescue_candidates.is_empty() and _rng.randf() < 0.65 - 0.55 * difficulty - 0.30 * late_pressure:
+		elif allow_rescue_boost and not rescue_candidates.is_empty() and _rng.randf() < 0.45 - 0.40 * difficulty - 0.25 * late_pressure:
 			candidate.append(_pick_rescue(rescue_candidates, multi_candidates))
 			used_rescue = true
 
@@ -216,18 +219,20 @@ func generate_trio(board: Array[Array], allow_rescue_boost: bool = true) -> Arra
 			best_fallback = fb
 			best_used_rescue = fb_rescue
 
-	# Son güvenlik ağı (adil dağıtım kuralı): rastgele yedek setlerin hiçbiri çözülemiyorsa en küçük
-	# parçalardan kurulu setler denenir. Çözülebilir bir set varken oyuncuya çözülemeyen set verilmez.
-	var tiny_sets: Array = [["mono_1", "mono_1", "duo_h"], ["mono_1", "mono_1", "duo_v"], ["mono_1", "mono_1", "mono_1"]]
-	for ids: Array in tiny_sets:
-		var tiny: Array[BlockShape] = []
-		for sid in ids:
-			var sh: BlockShape = _shape_by_id(str(sid))
-			if sh != null:
-				tiny.append(sh)
-		if tiny.size() == TRAY_SIZE and is_trio_solvable(board, tiny):
-			last_trio_used_rescue = false
-			return tiny
+	# Son güvenlik ağı (adil dağıtım kuralı): erken/orta oyunda çözülebilir set varken çözülemeyen set verilmez;
+	# geç oyunda (late_pressure > 0.55) kademeli olarak azalıp 0.85'te kapanır.
+	var tiny_prob: float = clampf(1.0 - maxf(0.0, (late_pressure - 0.55) / 0.30), 0.0, 1.0)
+	if _rng.randf() < tiny_prob:
+		var tiny_sets: Array = [["mono_1", "mono_1", "duo_h"], ["mono_1", "mono_1", "duo_v"], ["mono_1", "mono_1", "mono_1"]]
+		for ids: Array in tiny_sets:
+			var tiny: Array[BlockShape] = []
+			for sid in ids:
+				var sh: BlockShape = _shape_by_id(str(sid))
+				if sh != null:
+					tiny.append(sh)
+			if tiny.size() == TRAY_SIZE and is_trio_solvable(board, tiny):
+				last_trio_used_rescue = false
+				return tiny
 
 	last_trio_used_rescue = best_used_rescue
 	return best_fallback
@@ -253,13 +258,6 @@ func _count_fittable_in_trio(board: Array[Array], trio: Array[BlockShape]) -> in
 		if p != null and _can_piece_fit_anywhere(board, p):
 			count += 1
 	return count
-
-
-func can_any_piece_fit(board: Array[Array], remaining_pieces: Array[BlockShape]) -> bool:
-	for piece: BlockShape in remaining_pieces:
-		if piece != null and _can_piece_fit_anywhere(board, piece):
-			return true
-	return false
 
 
 func is_trio_solvable(board: Array[Array], trio: Array[BlockShape]) -> bool:

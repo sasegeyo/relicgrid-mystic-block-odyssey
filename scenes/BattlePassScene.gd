@@ -62,7 +62,6 @@ func _input(event: InputEvent) -> void:
 			_scroll_drag_moved = true
 
 var _time_acc: float = 0.0
-var _claimable_nodes: Array = []   # [{btn: Button, base_y: float, phase: float}]
 var _card_overlays: Array = []     # [{ov: Control, y: float}]
 var _free_btns: Dictionary = {}    # {tier: Button}
 var _prem_btns: Dictionary = {}    # {tier: Button}
@@ -130,28 +129,27 @@ func _safe_load_tex(path: String) -> Texture2D:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
 		AudioManager.play_ui_click()
-		get_tree().change_scene_to_file.call_deferred("res://scenes/MainMenu.tscn")
+		ThemeManager.change_scene_smooth("res://scenes/MainMenu.tscn")
 
 
 func _process(delta: float) -> void:
+	if _scroll == null or not is_instance_valid(_scroll):
+		return
+	var scrolled: bool = _scroll.scroll_vertical != _last_drawn_scroll
+	if scrolled:
+		_last_drawn_scroll = _scroll.scroll_vertical
+	if _scroll.scroll_vertical != _last_synced_scroll:
+		_sync_visible_cards()
+	if ThemeManager.reduced_motion and not scrolled:
+		return
 	_time_acc += delta
-	# Taş duvar ve XP çubuğu sabittir: her kare değil, sadece değişince çizilir.
-	# Yavaş süs animasyonları (sarmaşık nabzı, kart parıltısı) saniyede 30 kez
-	# yenilenir; kaydırırken anında. Telefonda pili ve ısınmayı azaltır.
-	var scrolled: bool = _scroll != null and _scroll.scroll_vertical != _last_drawn_scroll
 	_deco_acc += delta
 	var deco_tick: bool = scrolled or _deco_acc >= DECO_FRAME_SEC
-	if scrolled and _scroll != null:
-		_last_drawn_scroll = _scroll.scroll_vertical
-	if _scroll != null and _scroll.scroll_vertical != _last_synced_scroll:
-		_sync_visible_cards()
 	if not deco_tick:
 		return
 	_deco_acc = 0.0
 	if _track_canvas != null and is_instance_valid(_track_canvas):
 		_track_canvas.queue_redraw()
-	if _premium_btn != null and is_instance_valid(_premium_btn) and _premium_btn.get_child_count() > 0:
-		(_premium_btn.get_child(0) as Control).queue_redraw()
 
 	var vis_top: float = float(_scroll.scroll_vertical) - 180.0
 	var vis_bot: float = float(_scroll.scroll_vertical) + _scroll.size.y + 180.0
@@ -163,8 +161,6 @@ func _process(delta: float) -> void:
 			if is_instance_valid(ov):
 				ov.queue_redraw()
 
-	pass
-
 func _build_ui() -> void:
 	var main_vbox: VBoxContainer = $SafeMargin/MainVBox
 	main_vbox.add_theme_constant_override("separation", 10)
@@ -174,7 +170,7 @@ func _build_ui() -> void:
 	top_bar.add_theme_constant_override("separation", 10)
 
 	var back_btn := ThemeManager.make_back_button(func() -> void:
-		get_tree().change_scene_to_file("res://scenes/MainMenu.tscn")
+		ThemeManager.change_scene_smooth("res://scenes/MainMenu.tscn")
 	)
 	top_bar.add_child(back_btn)
 
@@ -291,9 +287,8 @@ func _build_ui() -> void:
 	# 4) Kademeli Tırmanış Yolu
 	_scroll = ScrollContainer.new()
 	_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_ALWAYS
 	_scroll.follow_focus = false
+	ThemeManager.enable_touch_scroll(_scroll)
 	# Görünür alan kaydırma olmadan da değişebilir (bölünmüş ekran, pencere boyutu): kartları yenile.
 	_scroll.resized.connect(func() -> void: _sync_visible_cards.call_deferred(true))
 
@@ -470,7 +465,6 @@ func _get_tier_knot(t: int) -> Vector2:
 
 
 func _rebuild_track_nodes() -> void:
-	_claimable_nodes.clear()
 	_card_overlays.clear()
 	_free_btns.clear()
 	_prem_btns.clear()
@@ -544,19 +538,6 @@ func _sync_visible_cards(force: bool = false) -> void:
 	_card_overlays = alive
 	if added or force:
 		_layout_track_nodes()
-	else:
-		_rebuild_claimable_list()
-
-
-func _rebuild_claimable_list() -> void:
-	_claimable_nodes.clear()
-	for t in _free_btns.keys():
-		var fb: Button = _free_btns[t]
-		if is_instance_valid(fb) and not fb.is_queued_for_deletion() and BattlePass.can_claim(int(t), false):
-			_claimable_nodes.append({"btn": fb, "base_y": fb.position.y, "phase": float(t) * 0.6})
-		var pb: Button = _prem_btns.get(t, null)
-		if pb != null and is_instance_valid(pb) and not pb.is_queued_for_deletion() and BattlePass.can_claim(int(t), true):
-			_claimable_nodes.append({"btn": pb, "base_y": pb.position.y, "phase": float(t) * 0.6 + 1.4})
 
 
 func _layout_track_nodes() -> void:
@@ -568,7 +549,6 @@ func _layout_track_nodes() -> void:
 	if _summit_lbl != null and is_instance_valid(_summit_lbl):
 		_summit_lbl.position = Vector2((w - _summit_lbl.size.x) * 0.5, 22.0)
 
-	_claimable_nodes.clear()
 	for t in _free_btns.keys():
 		var knot: Vector2 = _get_tier_knot(int(t))
 		var free_btn: Button = _free_btns.get(t, null)
@@ -577,14 +557,10 @@ func _layout_track_nodes() -> void:
 		if free_btn != null and is_instance_valid(free_btn):
 			free_btn.size = Vector2(card_w, CARD_H)
 			free_btn.position = Vector2(6.0, knot.y - CARD_H * 0.5)
-			if BattlePass.can_claim(t, false):
-				_claimable_nodes.append({"btn": free_btn, "base_y": free_btn.position.y, "phase": float(t) * 0.6})
 
 		if prem_btn != null and is_instance_valid(prem_btn):
 			prem_btn.size = Vector2(card_w, CARD_H)
 			prem_btn.position = Vector2(w - card_w - 6.0, knot.y - CARD_H * 0.5)
-			if BattlePass.can_claim(t, true):
-				_claimable_nodes.append({"btn": prem_btn, "base_y": prem_btn.position.y, "phase": float(t) * 0.6 + 1.4})
 
 
 func _create_reward_card(t: int, is_premium_track: bool) -> Button:
@@ -681,17 +657,21 @@ func _create_reward_card(t: int, is_premium_track: bool) -> Button:
 		_draw_card_art_overlay(overlay, t, is_premium_track, claimed, claimable, locked_premium, reachable_locked_prem)
 	)
 	btn.add_child(overlay)
-	if claimable or claimed or reachable_locked_prem:
+	# Statik claimed kartları 30 FPS yeniden çizmeye gerek yok; sadece canlı/parlayanlar yenilenir
+	if claimable or reachable_locked_prem:
 		_card_overlays.append({"ov": overlay, "y": _get_tier_knot(t).y})
 
 	btn.pressed.connect(func() -> void:
-		if _scroll_drag_moved:
+		if _scroll_drag_moved or ThemeManager.was_recent_scroll_drag():
 			return
 		if BattlePass.can_claim(t, is_premium_track):
 			var spawn_pos: Vector2 = btn.global_position + btn.size * 0.5
+			var rew_type: String = str(BattlePass.get_reward(t, is_premium_track).get("type", ""))
 			if BattlePass.claim(t, is_premium_track):
 				AudioManager.play_purchase()
 				_spawn_claim_pop("+" + label, spawn_pos)
+				if rew_type == "coins":
+					ThemeManager.spawn_flying_coins(spawn_pos, Vector2(360.0, 70.0), 5)
 		elif BattlePass.is_claimed(t, is_premium_track):
 			AudioManager.play_ui_click()
 		elif is_premium_track and not BattlePass.premium:
@@ -714,15 +694,35 @@ func _draw_card_art_overlay(ov: Control, t: int, is_premium: bool, claimed: bool
 		_draw_round_frame(ov, Rect2(Vector2(2, 2), sz - Vector2(4, 4)), Color(0.99, 0.80, 0.30, 0.60), 2)
 
 	if claimed:
-		# Ödül ikonunun çevresinde yeşil rün halkası + sol üstte tik rozeti
-		var c := Vector2(37.0, sz.y * 0.5)
-		var p: float = 0.5 + 0.5 * sin(_time_acc * 2.8 + float(t))
-		ov.draw_arc(c, 27.0, 0.0, TAU, 36, Color(0.18, 0.92, 0.62, 0.30), 4.0, true)
-		ov.draw_arc(c, 27.0, 0.0, TAU, 36, Color(0.42, 0.98, 0.76, 0.75), 2.0, true)
-		var badge := Vector2(14.0, 16.0)
-		ov.draw_circle(badge, 11.0, Color("#065F46"))
-		ov.draw_arc(badge, 11.0, 0.0, TAU, 24, Color("#34D399"), 2.0, true)
-		ov.draw_polyline(PackedVector2Array([badge + Vector2(-5, 0), badge + Vector2(-1.5, 4), badge + Vector2(5, -4)]), Color("#ECFDF5"), 2.6, true)
+		# Ödül alındı: kartın üzerinde yumuşak sıcak tül + sağ üst köşede altın kenarlı zarif mühür & tik çizimi
+		var corner_tri := PackedVector2Array([
+			Vector2(sz.x - 42.0, 2.0),
+			Vector2(sz.x - 2.0, 2.0),
+			Vector2(sz.x - 2.0, 42.0)
+		])
+		ov.draw_colored_polygon(corner_tri, Color(0.95, 0.78, 0.34, 0.22))
+		var seal := Vector2(sz.x - 18.0, 18.0)
+		# Yumuşak gölge
+		ov.draw_circle(seal + Vector2(0.0, 2.0), 12.5, Color(0.0, 0.0, 0.0, 0.22))
+		# Altın dış halka + sıcak zümrüt/altın iç madalyon
+		ov.draw_circle(seal, 12.0, Color("#D9A441"))
+		ov.draw_circle(seal, 9.8, Color("#2A7D5F"))
+		ov.draw_arc(seal, 11.6, 0.0, TAU, 28, Color("#FEF3C7", 0.85), 1.4, true)
+		# İnce zarif tik
+		ov.draw_polyline(PackedVector2Array([
+			seal + Vector2(-4.6, 0.3),
+			seal + Vector2(-1.2, 3.8),
+			seal + Vector2(5.0, -3.6)
+		]), Color("#FFFBEB"), 2.4, true)
+		# Küçük 4 uçlu parıltı yıldızı (mührün sol-altında)
+		var sp := seal + Vector2(-15.0, 7.0)
+		var star_pts := PackedVector2Array([
+			sp + Vector2(0.0, -4.2), sp + Vector2(1.2, -1.2),
+			sp + Vector2(4.2, 0.0), sp + Vector2(1.2, 1.2),
+			sp + Vector2(0.0, 4.2), sp + Vector2(-1.2, 1.2),
+			sp + Vector2(-4.2, 0.0), sp + Vector2(-1.2, -1.2)
+		])
+		ov.draw_colored_polygon(star_pts, Color("#FDE68A", 0.85))
 
 	if claimable:
 		var p: float = 0.5 + 0.5 * sin(_time_acc * 2.2 + float(t))
@@ -743,14 +743,18 @@ func _draw_card_art_overlay(ov: Control, t: int, is_premium: bool, claimed: bool
 			ov.draw_texture_rect(lock_ic, Rect2(Vector2(sz.x - 30.0, 9.0), Vector2(18, 18)), false, _tc(Color("#D6B588"), "text_dim"))
 
 
+var _cached_frame_sb: StyleBoxFlat = null
+
+
 func _draw_round_frame(ov: Control, r: Rect2, col: Color, width: int) -> void:
-	var sb := StyleBoxFlat.new()
-	sb.draw_center = false
-	sb.border_color = col
-	sb.set_border_width_all(width)
-	sb.set_corner_radius_all(14)
-	sb.anti_aliasing = true
-	sb.draw(ov.get_canvas_item(), r)
+	if _cached_frame_sb == null:
+		_cached_frame_sb = StyleBoxFlat.new()
+		_cached_frame_sb.draw_center = false
+		_cached_frame_sb.set_corner_radius_all(14)
+		_cached_frame_sb.anti_aliasing = true
+	_cached_frame_sb.border_color = col
+	_cached_frame_sb.set_border_width_all(width)
+	_cached_frame_sb.draw(ov.get_canvas_item(), r)
 
 
 func _draw_chain_line(ov: Control, a: Vector2, b: Vector2) -> void:

@@ -11,7 +11,7 @@ const AD_TIMEOUT_SECONDS: float = 12.0
 var _plugin: Object = null
 var _personalized_ads: bool = false
 var _active: bool = false
-var _active_kind: String = "" # "rewarded" | "rewarded_interstitial"
+var _ad_serial: int = 0
 var _reward_earned: bool = false
 var _done_called: bool = false
 var _on_done: Callable = Callable()
@@ -99,16 +99,20 @@ func _show_ad(kind: String, on_done: Callable) -> void:
 		return
 
 	_active = true
-	_active_kind = kind
 	_reward_earned = false
 	_done_called = false
 	_on_done = on_done
+	_ad_serial += 1
+	var my_serial: int = _ad_serial
 
-	# Güvenlik zaman aşımı: SDK yanıt vermezse oyun kilitlenmez, on_done(false) tam bir kez çağrılır.
+	# Güvenlik zaman aşımı: yalnızca bu reklam oturumuna bağlı (eski zamanlayıcı yeni reklamı iptal edemez)
 	if is_inside_tree() and _timeout_seconds > 0.0:
 		var t: SceneTreeTimer = get_tree().create_timer(_timeout_seconds)
 		_timeout_timer = t
-		t.timeout.connect(_on_timeout)
+		t.timeout.connect(func() -> void:
+			if my_serial == _ad_serial:
+				_on_timeout()
+		)
 
 	var started: bool = false
 	if kind == "rewarded_interstitial":
@@ -165,7 +169,7 @@ func _complete_once(completed: bool) -> void:
 		return
 	_done_called = true
 	_active = false
-	_active_kind = ""
+	_ad_serial += 1
 	_timeout_timer = null
 	var cb: Callable = _on_done
 	_on_done = Callable()

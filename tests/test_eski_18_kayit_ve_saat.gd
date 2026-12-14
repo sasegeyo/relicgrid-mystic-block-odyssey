@@ -52,8 +52,9 @@ func _process(_d: float) -> bool:
 		dq._sync_day()
 		ok(dq.quests.size() == dq.QUESTS_PER_DAY, "bozuk görev kaydından sonra görevler düzgün (%d görev)" % dq.quests.size())
 	if _f == 6:
-		var d2 = JSON.parse_string(FileAccess.get_file_as_string(gs.SAVE_PATH))
-		ok(int(d2.get("coins", -1)) == 4242 and not gs._save_queued, "bekleyen kayıt sonraki karede diske yazıldı")
+		var SafeSaveCls = load("res://scripts/SafeSave.gd")
+		var d2 = SafeSaveCls.read_json(gs.SAVE_PATH)
+		ok(d2 is Dictionary and int(d2.get("coins", -1)) == 4242 and not gs._save_queued, "bekleyen kayıt sonraki karede diske yazıldı")
 		# 5) Kayıt maliyeti
 		var t0 := Time.get_ticks_usec()
 		for i in 20:

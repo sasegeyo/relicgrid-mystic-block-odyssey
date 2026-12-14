@@ -54,27 +54,27 @@ const PRESET_CLANS: Array = [
 
 ## Hafta sonu lig ödülü (altın), sıraya göre. Lig başına +%25. Hafta hiç oynanmadıysa ödül yok.
 const LEAGUE_WEEK_REWARDS: Array = [
-	{"max_rank": 1, "coins": 250},
-	{"max_rank": 3, "coins": 180},
-	{"max_rank": 5, "coins": 120},
-	{"max_rank": 12, "coins": 60},
-	{"max_rank": 99, "coins": 20},
+	{"max_rank": 1, "coins": 50},
+	{"max_rank": 3, "coins": 35},
+	{"max_rank": 5, "coins": 20},
+	{"max_rank": 12, "coins": 10},
+	{"max_rank": 99, "coins": 5},
 ]
 
 const CLAN_CHEST_GOALS: Array = [
-	{"pts": 3000, "own": 300, "coins": 60, "booster": "", "label": "3K"},
-	{"pts": 8000, "own": 800, "coins": 120, "booster": "hammer", "label": "8K"},
-	{"pts": 15000, "own": 1500, "coins": 220, "booster": "bomb", "label": "15K"}
+	{"pts": 3000, "own": 300, "coins": 10, "booster": "", "label": "3K"},
+	{"pts": 8000, "own": 800, "coins": 25, "booster": "hammer", "label": "8K"},
+	{"pts": 15000, "own": 1500, "coins": 45, "booster": "bomb", "label": "15K"}
 ]
 
 const LOGIN_REWARDS: Array = [
-	{"type": "coins", "amount": 50, "art": "icon_coin", "label": "50 Altın"},
-	{"type": "coins", "amount": 80, "art": "coin_stack", "label": "80 Altın"},
+	{"type": "coins", "amount": 5, "art": "icon_coin", "label": "5 Altın"},
+	{"type": "coins", "amount": 10, "art": "coin_stack", "label": "10 Altın"},
 	{"type": "booster", "id": "hammer", "amount": 1, "art": "icon_hammer", "label": "Çekiç x1"},
-	{"type": "coins", "amount": 120, "art": "coin_stack", "label": "120 Altın"},
-	{"type": "booster", "id": "rotate", "amount": 2, "art": "icon_rotate", "label": "Döndür x2"},
-	{"type": "coins", "amount": 180, "art": "coin_bag", "label": "180 Altın"},
-	{"type": "chest", "coins": 300, "booster": "bomb", "amount": 1, "art": "coin_chest", "label": "300 Altın + Bomba"}
+	{"type": "coins", "amount": 15, "art": "coin_stack", "label": "15 Altın"},
+	{"type": "booster", "id": "rotate", "amount": 1, "art": "icon_rotate", "label": "Döndür x1"},
+	{"type": "coins", "amount": 20, "art": "coin_bag", "label": "20 Altın"},
+	{"type": "chest", "coins": 40, "booster": "bomb", "amount": 1, "art": "coin_chest", "label": "40 Altın + Bomba"}
 ]
 
 # Çalışma zamanı oturum seçimi
@@ -91,17 +91,55 @@ var best_special_endless: int = 0
 var endless_high_score: int = 0 # Geriye dönük uyumluluk özeti
 var sound_enabled: bool = true
 
-# Ekonomi, No Ads, Güçlendiriciler ve Temalar
-var coins: int = 300
+# Ekonomi, No Ads, Güçlendiriciler ve Temalar (RAM gölge kasa + üst sınır korumalı)
+const MAX_COINS: int = 999999
+const MAX_SINGLE_COIN_GRANT: int = 25000
+const MAX_BOOSTER_COUNT: int = 999
+var _coins_salt: int = 0x5A3C91F2
+var _coins_raw: int = 50
+var _coins_vault: int = 50 ^ 0x5A3C91F2
+var _coins_chk: int = (50 * 31 + 17) ^ (0x5A3C91F2 >> 3)
+var memory_tamper_detected: bool = false
+var last_seen_unix: int = 0
+
+var coins: int:
+	get:
+		var expected_from_vault: int = _coins_vault ^ _coins_salt
+		var expected_chk: int = (_coins_raw * 31 + 17) ^ (_coins_salt >> 3)
+		if _coins_raw != expected_from_vault or _coins_chk != expected_chk:
+			memory_tamper_detected = true
+			push_warning("GameState: RAM altın bütünlüğü bozuldu (anti-tamper tetiklendi)!")
+			if _coins_chk == ((expected_from_vault * 31 + 17) ^ (_coins_salt >> 3)):
+				_coins_raw = clampi(expected_from_vault, 0, MAX_COINS)
+			else:
+				_coins_raw = 0
+				_coins_vault = _coins_raw ^ _coins_salt
+				_coins_chk = (_coins_raw * 31 + 17) ^ (_coins_salt >> 3)
+		return _coins_raw
+	set(v):
+		var clamped: int = clampi(v, 0, MAX_COINS)
+		_coins_raw = clamped
+		_coins_vault = clamped ^ _coins_salt
+		_coins_chk = (clamped * 31 + 17) ^ (_coins_salt >> 3)
+
+
+func _rekey_coin_vault() -> void:
+	var cur: int = coins
+	var rng := RandomNumberGenerator.new()
+	rng.randomize()
+	_coins_salt = int(rng.randi()) | 0x10203040
+	coins = cur
 var no_ads: bool = false
 ## VIP (tek seferlik satın alma): reklamsız + Reklam Yolu'nun bütün ödülleri hemen açık + günde 1 VIP Çarkı.
 var vip: bool = false
 var vip_wheel_day: String = ""
+## Günlük Çark (herkese açık, günde 1 kez, VIP Çarkı'ndan çok daha düşük ödüllü).
+var daily_wheel_day: String = ""
 ## Bedava kaynaklardan (giriş, çark, görev, sezon kartı, Reklam Yolu, klan) gelen güçlendiriciler için
 ## tür başına elde tutma tavanı. Tavandayken gelen her güçlendirici yerine FREE_BOOSTER_OVERFLOW_COINS altın verilir.
 ## Satın alınan güçlendiriciler (altınla ya da paketle) tavana takılmaz.
 const FREE_BOOSTER_CAP: int = 5
-const FREE_BOOSTER_OVERFLOW_COINS: int = 30
+const FREE_BOOSTER_OVERFLOW_COINS: int = 5
 ## Başlangıç paketi: kurulumdan sonraki ilk STARTER_PACK_DAYS gün içinde, bir kez alınabilir.
 const STARTER_PACK_DAYS: int = 3
 const STARTER_PACK_COINS: int = 1500
@@ -117,6 +155,8 @@ var boosters: Dictionary = {
 }
 var unlocked_themes: Array = ["emerald_temple"]
 var active_theme: String = "emerald_temple"
+var unlocked_skins: Array = ["faceted"]
+var active_skin: String = "faceted"
 
 # Günlük Mozaik verileri
 const STREAK_FREEZE_COST: int = 400
@@ -149,6 +189,48 @@ var _test_weekday_override: int = -1
 ## Biten haftanın özeti (lig sırası, terfi/düşme, ödüller). Ana menü bir kez gösterir, sonra silinir.
 var week_summary: Dictionary = {}
 var player_callsign: String = "Mistik Mimar"
+const NAME_CHANGE_COOLDOWN_DAYS: int = 30
+var player_name_last_changed_day: String = ""
+var taken_callsigns: Array = []
+
+# Arkadaşlık Sistemi (yerel kalıcı liste; benzersiz #kod ile eşleşme)
+const MAX_FRIENDS: int = 30
+var friends: Array = []  # [{"name": String, "code": String, "added_day": String}]
+
+# VIP Özel Paylaşım Bayrağı (VIP'ye dahil, 7 günde 1 değiştirilebilir, haftalık temalı vitrin)
+const VIP_BANNER_CHANGE_DAYS: int = 7
+var active_vip_banner: String = "default"
+var vip_banner_last_changed_day: String = ""
+
+const VIP_BANNERS: Dictionary = {
+	"default": {"name": "KLASİK SANCAK", "theme": "Standart", "bg1": Color("#1E293B"), "bg2": Color("#0F172A"), "accent": Color("#F59E0B"), "emblem": "star"},
+	"emerald_crest": {"name": "ZÜMRÜT SANCAK", "theme": "Zümrüt Tapınak", "bg1": Color("#064E3B"), "bg2": Color("#022C22"), "accent": Color("#34D399"), "emblem": "diamond"},
+	"obsidian_crown": {"name": "OBSIDYEN TAÇ", "theme": "Obsidyen Altın", "bg1": Color("#1C1917"), "bg2": Color("#0C0A09"), "accent": Color("#FACC15"), "emblem": "crown"},
+	"glacier_pennant": {"name": "BUZUL FLAMASI", "theme": "Buzul Rünü", "bg1": Color("#0C4A6E"), "bg2": Color("#082F49"), "accent": Color("#38BDF8"), "emblem": "crystal"},
+	"ruby_flame": {"name": "YAKUT ALEV", "theme": "Yakut Saray", "bg1": Color("#7F1D1D"), "bg2": Color("#450A0A"), "accent": Color("#FB7185"), "emblem": "flame"},
+	"amethyst_star": {"name": "AMETİST YILDIZ", "theme": "Göksel Ametist", "bg1": Color("#4C1D95"), "bg2": Color("#2E1065"), "accent": Color("#C084FC"), "emblem": "star"},
+	"golden_sphinx": {"name": "ALTIN SFENKS", "theme": "Kehribar Çöl", "bg1": Color("#78350F"), "bg2": Color("#451A03"), "accent": Color("#FDE047"), "emblem": "sun"},
+	"cappadocia_dawn": {"name": "KAPADOKYA ŞAFAĞI", "theme": "Gün Doğumu", "bg1": Color("#9A3412"), "bg2": Color("#431407"), "accent": Color("#FDBA74"), "emblem": "sun"},
+	"night_lantern": {"name": "GECE FENERİ", "theme": "Gece Çarşısı", "bg1": Color("#1E1B4B"), "bg2": Color("#0F172A"), "accent": Color("#FBBF24"), "emblem": "diamond"}
+}
+
+const VIP_BANNER_POOL: Array = [
+	"emerald_crest", "obsidian_crown", "glacier_pennant", "ruby_flame",
+	"amethyst_star", "golden_sphinx", "cappadocia_dawn", "night_lantern"
+]
+
+const RESERVED_NAME_WORDS: Array = [
+	"admin", "administrator", "moderator", "mod", "yonetici", "staff", "support",
+	"destek", "gm", "gamemaster", "developer", "dev", "gelistirici", "relicgrid",
+	"official", "resmi", "system", "sistem", "owner", "sahip", "kurucu", "yetkili"
+]
+
+const PROFANITY_WORDS: Array = [
+	"amk", "aq", "orospu", "sik", "siktir", "pic", "piç", "yarrak", "yarak",
+	"got", "göt", "ibne", "kahpe", "pezevenk", "oc", "oç", "mal", "aptal",
+	"gerizekali", "salak", "fuck", "shit", "bitch", "asshole", "cunt", "dick",
+	"slut", "whore", "nigger", "faggot", "retard", "nazi", "hitler"
+]
 
 # Klan Sistemi verileri
 var clan_id: String = ""
@@ -197,7 +279,17 @@ const ACHIEVEMENTS: Array = [
 ]
 
 
+## Sistem saati daha önce kaydedilmiş en yüksek zamandan >1 saat geriye alındıysa true döner.
+## Saat geri-ileri hilesiyle günlük giriş / VIP çarkı / günlük çark sömürüsünü engeller.
+func is_clock_rolled_back() -> bool:
+	if last_seen_unix <= 0:
+		return false
+	return int(Time.get_unix_time_from_system()) < (last_seen_unix - 3600)
+
+
 func can_claim_daily_login() -> bool:
+	if is_clock_rolled_back():
+		return false
 	# Sadece ileri giden gün sayılır (saat geri alınarak ikinci kez alınamaz)
 	return get_today_key() > last_login_reward_key
 
@@ -501,14 +593,6 @@ func _auto_claim_clan_chests() -> Dictionary:
 	return {"coins": got_coins, "boosters": got_boosters}
 
 
-func _tier_for_points(pts: int) -> int:
-	var best: int = 0
-	for i in range(LEAGUE_TIERS.size()):
-		if pts >= int(LEAGUE_TIERS[i]["min_pts"]):
-			best = i
-	return best
-
-
 func is_daily_completed_today() -> bool:
 	return last_daily_completed_key == get_today_key()
 
@@ -535,15 +619,16 @@ func get_stage_best_score(stage: int) -> int:
 func add_coins(amount: int, should_save: bool = true, apply_bonus: bool = true) -> int:
 	if amount <= 0:
 		return 0
+	var safe_amt: int = mini(amount, MAX_SINGLE_COIN_GRANT)
 	# Reklam Yolu'ndan açılan kalıcı altın bonusu (oyun içi kazançlar)
 	var bonus_pct: int = AdManager.get_coin_bonus_pct() if (apply_bonus and AdManager != null) else 0
 	if bonus_pct > 0:
-		amount = int(round(float(amount) * (1.0 + float(bonus_pct) / 100.0)))
-	coins += amount
+		safe_amt = int(round(float(safe_amt) * (1.0 + float(bonus_pct) / 100.0)))
+	coins = mini(MAX_COINS, coins + safe_amt)
 	if should_save:
 		save_game()
 		state_updated.emit()
-	return amount
+	return safe_amt
 
 
 ## Gerçek mağaza IAP entegrasyonuna hazır No Ads satın alma fonksiyonu.
@@ -560,6 +645,8 @@ func purchase_vip() -> bool:
 
 
 func is_vip_wheel_available() -> bool:
+	if is_clock_rolled_back():
+		return false
 	# Sadece ileri giden gün sayılır: saat geri alınarak ikinci kez çevrilmez.
 	# Saat bir kez ileri alınıp geri getirildiyse ücretli VIP çarkı o tarihe kadar kilitli kalmasın:
 	# kayıtlı gün yarından da ileriyse bugüne çekilir (en kötü ihtimalle bir gün kaybedilir).
@@ -578,6 +665,203 @@ func tomorrow_key() -> String:
 func mark_vip_wheel_used() -> void:
 	vip_wheel_day = get_today_key()
 	save_game_now()
+
+
+func is_daily_wheel_available() -> bool:
+	if is_clock_rolled_back():
+		return false
+	if daily_wheel_day > tomorrow_key():
+		daily_wheel_day = get_today_key()
+	return get_today_key() > daily_wheel_day
+
+
+func mark_daily_wheel_used() -> void:
+	daily_wheel_day = get_today_key()
+	save_game_now()
+
+
+# --- OYUNCU ADI KURALLARI (AYDA 1, BENZERSİZ, HAKARET/YETKİLİ FİLTRESİ) ---
+
+static func _normalize_name_key(raw: String) -> String:
+	var s: String = raw.strip_edges().to_lower()
+	var rep: Dictionary = {
+		"ç": "c", "ğ": "g", "ı": "i", "İ": "i", "ö": "o", "ş": "s", "ü": "u",
+		"0": "o", "1": "i", "3": "e", "4": "a", "5": "s", "7": "t", "@": "a", "$": "s"
+	}
+	var out: String = ""
+	for i in range(s.length()):
+		var ch: String = s.substr(i, 1)
+		if rep.has(ch):
+			out += str(rep[ch])
+		elif (ch >= "a" and ch <= "z") or (ch >= "0" and ch <= "9"):
+			out += ch
+	return out
+
+
+func get_player_tag() -> String:
+	var src: String = str(AnalyticsManager.player_uuid) if AnalyticsManager != null and AnalyticsManager.player_uuid != "" else "RG0001"
+	var h: int = absi(hash(src)) % 9000 + 1000
+	return "#%04d" % h
+
+
+func get_display_callsign() -> String:
+	var base: String = ThemeManager.localize(player_callsign) if player_callsign == "Mistik Mimar" else player_callsign
+	return "%s%s" % [base, get_player_tag()]
+
+
+func _days_between_keys(older_key: String, newer_key: String) -> int:
+	if older_key == "" or newer_key == "":
+		return 9999
+	var u1: int = int(Time.get_unix_time_from_datetime_string(older_key + "T00:00:00"))
+	var u2: int = int(Time.get_unix_time_from_datetime_string(newer_key + "T00:00:00"))
+	return int(floor(float(u2 - u1) / 86400.0))
+
+
+func days_until_name_change() -> int:
+	if player_name_last_changed_day == "":
+		return 0
+	var today: String = get_today_key()
+	if player_name_last_changed_day > tomorrow_key():
+		player_name_last_changed_day = today
+	var elapsed: int = _days_between_keys(player_name_last_changed_day, today)
+	return maxi(0, NAME_CHANGE_COOLDOWN_DAYS - elapsed)
+
+
+func can_change_player_name() -> bool:
+	return days_until_name_change() <= 0
+
+
+func is_callsign_taken(candidate: String) -> bool:
+	var key: String = _normalize_name_key(candidate)
+	if key == "":
+		return true
+	if key == _normalize_name_key(player_callsign):
+		return false
+	for bn in RIVAL_NAMES:
+		if _normalize_name_key(str(bn)) == key:
+			return true
+	for f in friends:
+		if typeof(f) == TYPE_DICTIONARY and _normalize_name_key(str((f as Dictionary).get("name", ""))) == key:
+			return true
+	for tk in taken_callsigns:
+		if _normalize_name_key(str(tk)) == key:
+			return true
+	return false
+
+
+func validate_and_set_callsign(raw_name: String) -> Dictionary:
+	var clean: String = raw_name.strip_edges()
+	if clean.length() < 3 or clean.length() > 16:
+		return {"ok": false, "error": "İsim 3–16 karakter olmalı."}
+	if clean == player_callsign:
+		return {"ok": false, "error": "Zaten bu ismi kullanıyorsun."}
+	var left: int = days_until_name_change()
+	if left > 0:
+		return {"ok": false, "error": "İsmini %d gün sonra değiştirebilirsin.", "days_left": left}
+	var norm: String = _normalize_name_key(clean)
+	if norm.length() < 3:
+		return {"ok": false, "error": "İsim en az 3 harf veya rakam içermeli."}
+	for rw in RESERVED_NAME_WORDS:
+		if norm.find(str(rw)) != -1:
+			return {"ok": false, "error": "Yetkili veya sistem isimleri kullanılamaz."}
+	for pw in PROFANITY_WORDS:
+		if norm.find(str(pw)) != -1:
+			return {"ok": false, "error": "Uygunsuz veya hakaret içeren isim kullanılamaz."}
+	if is_callsign_taken(clean):
+		return {"ok": false, "error": "Bu isim başka bir oyuncu tarafından kullanılıyor."}
+	if player_callsign != "Mistik Mimar" and not taken_callsigns.has(player_callsign):
+		taken_callsigns.append(player_callsign)
+	player_callsign = clean
+	player_name_last_changed_day = get_today_key()
+	save_game_now()
+	state_updated.emit()
+	return {"ok": true, "error": ""}
+
+
+# --- ARKADAŞLIK SİSTEMİ ---
+
+func add_friend(raw_input: String) -> Dictionary:
+	var clean: String = raw_input.strip_edges()
+	if clean.length() < 3:
+		return {"ok": false, "error": "Geçerli bir isim veya kod gir."}
+	if friends.size() >= MAX_FRIENDS:
+		return {"ok": false, "error": "Arkadaş listesi dolu."}
+	var my_tag: String = get_player_tag()
+	var fname: String = clean
+	var fcode: String = ""
+	var hash_pos: int = clean.find("#")
+	if hash_pos >= 0:
+		fname = clean.substr(0, hash_pos).strip_edges()
+		fcode = "#" + clean.substr(hash_pos + 1).strip_edges().left(4)
+		if fname == "":
+			fname = "Oyuncu"
+	else:
+		var h: int = absi(hash(_normalize_name_key(clean))) % 9000 + 1000
+		fcode = "#%04d" % h
+	if fcode == my_tag or _normalize_name_key(fname) == _normalize_name_key(player_callsign):
+		return {"ok": false, "error": "Kendini arkadaş olarak ekleyemezsin."}
+	for f in friends:
+		if typeof(f) == TYPE_DICTIONARY and str((f as Dictionary).get("code", "")) == fcode:
+			return {"ok": false, "error": "Bu oyuncu zaten arkadaş listende."}
+	friends.append({"name": fname.left(16), "code": fcode, "added_day": get_today_key()})
+	save_game()
+	state_updated.emit()
+	return {"ok": true, "error": ""}
+
+
+func remove_friend(code: String) -> void:
+	for i in range(friends.size() - 1, -1, -1):
+		if typeof(friends[i]) == TYPE_DICTIONARY and str((friends[i] as Dictionary).get("code", "")) == code:
+			friends.remove_at(i)
+	save_game()
+	state_updated.emit()
+
+
+# --- VIP HAFTALIK PAYLAŞIM BAYRAĞI (VIP'YE DAHİL, 7 GÜNDE 1 DEĞİŞTİRME) ---
+
+func get_vip_banner_data(banner_id: String = "") -> Dictionary:
+	var bid: String = active_vip_banner if banner_id == "" else banner_id
+	return VIP_BANNERS.get(bid, VIP_BANNERS["default"])
+
+
+func get_weekly_vip_banners() -> Array:
+	var wk: String = get_current_week_id()
+	var seed_idx: int = absi(hash("vip_banners:" + wk)) % VIP_BANNER_POOL.size()
+	var out: Array = []
+	for i in range(3):
+		out.append(str(VIP_BANNER_POOL[(seed_idx + i * 3) % VIP_BANNER_POOL.size()]))
+	return out
+
+
+func days_until_vip_banner_change() -> int:
+	if vip_banner_last_changed_day == "":
+		return 0
+	var today: String = get_today_key()
+	if vip_banner_last_changed_day > tomorrow_key():
+		vip_banner_last_changed_day = today
+	var elapsed: int = _days_between_keys(vip_banner_last_changed_day, today)
+	return maxi(0, VIP_BANNER_CHANGE_DAYS - elapsed)
+
+
+func can_change_vip_banner() -> bool:
+	return vip and days_until_vip_banner_change() <= 0
+
+
+func equip_vip_banner(banner_id: String) -> Dictionary:
+	if not vip:
+		return {"ok": false, "error": "Bu özellik VIP üyeliğe dahildir."}
+	if not VIP_BANNERS.has(banner_id):
+		return {"ok": false, "error": "Geçersiz bayrak."}
+	if banner_id == active_vip_banner:
+		return {"ok": false, "error": "Bu bayrak zaten aktif."}
+	var left: int = days_until_vip_banner_change()
+	if left > 0:
+		return {"ok": false, "error": "Bayrağını %d gün sonra değiştirebilirsin.", "days_left": left}
+	active_vip_banner = banner_id
+	vip_banner_last_changed_day = get_today_key()
+	save_game_now()
+	state_updated.emit()
+	return {"ok": true, "error": ""}
 
 
 func purchase_no_ads() -> bool:
@@ -687,11 +971,36 @@ func unlock_and_equip_theme(theme_id: String, cost: int) -> bool:
 		save_game()
 		state_updated.emit()
 		return true
-	if coins < cost:
+	if cost < 0 or coins < cost:
 		return false
 	coins -= cost
 	unlocked_themes.append(theme_id)
 	active_theme = theme_id
+	save_game()
+	state_updated.emit()
+	return true
+
+
+func is_skin_unlocked(skin_id: String) -> bool:
+	if skin_id == "faceted":
+		return true
+	return unlocked_skins.has(skin_id)
+
+
+func unlock_and_equip_skin(skin_id: String, cost: int) -> bool:
+	var PL = load("res://scripts/PieceLibrary.gd")
+	if is_skin_unlocked(skin_id):
+		active_skin = skin_id
+		PL.apply_skin(skin_id)
+		save_game()
+		state_updated.emit()
+		return true
+	if cost < 0 or coins < cost:
+		return false
+	coins -= cost
+	unlocked_skins.append(skin_id)
+	active_skin = skin_id
+	PL.apply_skin(skin_id)
 	save_game()
 	state_updated.emit()
 	return true
@@ -752,7 +1061,7 @@ func record_campaign_victory(stage: int, score: int, stars: int, already_paid_co
 	# Canlanma öncesi başarısız denemede ödenen altın/LP varsa toplam haktan düşülür.
 	var first_clear: bool = prev_stars <= 0
 	var new_stars: int = maxi(0, clampi(stars, 1, 3) - prev_stars)
-	var base_coin_gain: int = (25 + stars * 15) if first_clear else new_stars * 15
+	var base_coin_gain: int = (3 + stars * 2) if first_clear else new_stars * 2
 	var full_coin_gain: int = base_coin_gain
 	if full_coin_gain > 0 and AdManager != null:
 		var bonus_pct: int = AdManager.get_coin_bonus_pct()
@@ -787,7 +1096,7 @@ func record_daily_victory(score: int, already_paid_coins: int = 0, already_paid_
 	if not already_done:
 		if last_daily_completed_key != "":
 			var prev_dict: Dictionary = _parse_date_key(last_daily_completed_key)
-			var diff_days: int = _date_to_epoch_day(get_today_dict()) - _date_to_epoch_day(prev_dict)
+			var diff_days: int = (_date_to_epoch_day(get_today_dict()) - _date_to_epoch_day(prev_dict)) if not prev_dict.is_empty() else 0
 			if diff_days == 1:
 				daily_streak += 1
 			else:
@@ -804,7 +1113,7 @@ func record_daily_victory(score: int, already_paid_coins: int = 0, already_paid_
 	var coin_gain: int = 0
 	var league_gain: int = 0
 	if not already_done:
-		var full_coin_gain: int = 80
+		var full_coin_gain: int = 10
 		if AdManager != null:
 			var bonus_pct: int = AdManager.get_coin_bonus_pct()
 			if bonus_pct > 0:
@@ -831,8 +1140,8 @@ static func _endless_total_coins(score: int) -> int:
 	var s: int = maxi(0, score)
 	var lin_s: float = minf(float(s), 3000.0)
 	var tail_s: float = maxf(0.0, float(s) - 3000.0)
-	var raw_coins: int = int(floor(lin_s / 50.0 + sqrt(tail_s / 15.0)))
-	return clampi(raw_coins, 10, 180)
+	var raw_coins: int = int(floor(lin_s / 500.0 + sqrt(tail_s / 400.0)))
+	return clampi(raw_coins, 1, 20)
 
 
 static func _endless_total_lp(score: int, is_special: bool) -> int:
@@ -877,7 +1186,7 @@ func record_endless_run(score: int, is_special: bool = false, already_rewarded_s
 
 
 static func _failed_attempt_total_coins(score: int) -> int:
-	return clampi(int(floor(float(maxi(0, score)) / 60.0)), 5, 60)
+	return clampi(int(floor(float(maxi(0, score)) / 600.0)), 1, 6)
 
 
 static func _failed_attempt_total_lp(score: int) -> int:
@@ -1344,7 +1653,8 @@ func _save_now() -> void:
 
 ## Hemen yazar (testler ve kritik anlar için).
 func save_game_now() -> void:
-	_save_writer().join()  # arka planda süren yazma önce bitsin (eski veri yeniyi ezmesin)
+	if _writer != null:
+		_writer.join()  # arka planda süren yazma önce bitsin (eski veri yeniyi ezmesin)
 	_save_queued = false
 	var payload: Dictionary = _build_save_payload()
 	var save_ok: bool = SafeSave.write_json(SAVE_PATH, payload)
@@ -1363,15 +1673,19 @@ func _build_save_payload() -> Dictionary:
 		"best_special_endless": best_special_endless,
 		"endless_high_score": maxi(best_normal_endless, best_special_endless),
 		"coins": coins,
+		"last_seen_unix": maxi(last_seen_unix, int(Time.get_unix_time_from_system())),
 		"no_ads": no_ads,
 		"vip": vip,
 		"vip_wheel_day": vip_wheel_day,
+		"daily_wheel_day": daily_wheel_day,
 		"install_day_key": install_day_key,
 		"starter_pack_bought": starter_pack_bought,
 		"starter_last_shown_key": starter_last_shown_key,
 		"boosters": boosters,
 		"unlocked_themes": unlocked_themes,
 		"active_theme": active_theme,
+		"unlocked_skins": unlocked_skins,
+		"active_skin": active_skin,
 		"sound_enabled": sound_enabled,
 		"daily_streak": daily_streak,
 		"best_daily_streak": best_daily_streak,
@@ -1390,6 +1704,11 @@ func _build_save_payload() -> Dictionary:
 		"player_title": player_title,
 		"week_summary": week_summary,
 		"player_callsign": player_callsign,
+		"player_name_last_changed_day": player_name_last_changed_day,
+		"taken_callsigns": taken_callsigns,
+		"friends": friends,
+		"active_vip_banner": active_vip_banner,
+		"vip_banner_last_changed_day": vip_banner_last_changed_day,
 		"clan_id": clan_id,
 		"clan_name": clan_name,
 		"clan_palette": clan_palette,
@@ -1418,7 +1737,37 @@ func load_save() -> void:
 	var parsed: Variant = SafeSave.read_json(SAVE_PATH)
 	if typeof(parsed) != TYPE_DICTIONARY:
 		return
-	var data: Dictionary = parsed
+	_apply_save_dict(parsed as Dictionary)
+
+
+func export_cloud_payload() -> Dictionary:
+	return _build_save_payload().duplicate(true)
+
+
+## Buluttan gelen kaydı güvenli biçimde uygular; ücretli haklar (VIP, No Ads, Başlangıç Paketi) korunur.
+func import_cloud_payload(data: Dictionary) -> void:
+	if data.is_empty():
+		return
+	var keep_vip: bool = vip
+	var keep_no_ads: bool = no_ads
+	var keep_starter: bool = starter_pack_bought
+	var keep_last_seen: int = last_seen_unix
+	_apply_save_dict(data)
+	last_seen_unix = maxi(keep_last_seen, last_seen_unix)
+	if keep_vip:
+		vip = true
+		no_ads = true
+	elif keep_no_ads:
+		no_ads = true
+	if keep_starter:
+		starter_pack_bought = true
+	if ThemeManager.THEMES.has(active_theme):
+		ThemeManager.apply_theme(active_theme)
+	save_game_now()
+	state_updated.emit()
+
+
+func _apply_save_dict(data: Dictionary) -> void:
 
 	unlocked_stage = clampi(SafeSave.as_int(data, "unlocked_stage", 1), 1, MAX_CAMPAIGN_STAGE)
 	var legacy_endless: int = maxi(0, SafeSave.as_int(data, "endless_high_score", 0))
@@ -1426,10 +1775,13 @@ func load_save() -> void:
 	best_special_endless = maxi(0, SafeSave.as_int(data, "best_special_endless", 0))
 	endless_high_score = maxi(best_normal_endless, best_special_endless)
 
-	coins = maxi(0, SafeSave.as_int(data, "coins", 300))
+	coins = clampi(SafeSave.as_int(data, "coins", 50), 0, MAX_COINS)
+	last_seen_unix = maxi(0, SafeSave.as_int(data, "last_seen_unix", 0))
+	_rekey_coin_vault()
 	no_ads = SafeSave.as_bool(data, "no_ads", false)
 	vip = SafeSave.as_bool(data, "vip", false)
 	vip_wheel_day = SafeSave.as_str(data, "vip_wheel_day", "")
+	daily_wheel_day = SafeSave.as_str(data, "daily_wheel_day", "")
 	if vip:
 		no_ads = true
 	install_day_key = SafeSave.as_str(data, "install_day_key", "")
@@ -1441,10 +1793,10 @@ func load_save() -> void:
 	if typeof(raw_boosters) == TYPE_DICTIONARY:
 		var bd: Dictionary = raw_boosters
 		boosters = {
-			"hammer": maxi(0, SafeSave.as_int(bd, "hammer", 2)),
-			"rotate": maxi(0, SafeSave.as_int(bd, "rotate", 2)),
-			"refresh": maxi(0, SafeSave.as_int(bd, "refresh", 2)),
-			"bomb": maxi(0, SafeSave.as_int(bd, "bomb", 1))
+			"hammer": clampi(SafeSave.as_int(bd, "hammer", 2), 0, MAX_BOOSTER_COUNT),
+			"rotate": clampi(SafeSave.as_int(bd, "rotate", 2), 0, MAX_BOOSTER_COUNT),
+			"refresh": clampi(SafeSave.as_int(bd, "refresh", 2), 0, MAX_BOOSTER_COUNT),
+			"bomb": clampi(SafeSave.as_int(bd, "bomb", 1), 0, MAX_BOOSTER_COUNT)
 		}
 	else:
 		boosters = default_boosters.duplicate()
@@ -1460,6 +1812,19 @@ func load_save() -> void:
 
 	var saved_theme: String = SafeSave.as_str(data, "active_theme", "emerald_temple")
 	active_theme = saved_theme if (unlocked_themes.has(saved_theme) or ThemeManager.FREE_THEME_IDS.has(saved_theme)) else "emerald_temple"
+
+	unlocked_skins = ["faceted"]
+	var raw_skins: Variant = data.get("unlocked_skins", ["faceted"])
+	if typeof(raw_skins) == TYPE_ARRAY:
+		for s in raw_skins:
+			if typeof(s) == TYPE_STRING:
+				var ss: String = str(s)
+				if ss != "" and not unlocked_skins.has(ss):
+					unlocked_skins.append(ss)
+	var saved_skin: String = SafeSave.as_str(data, "active_skin", "faceted")
+	active_skin = saved_skin if is_skin_unlocked(saved_skin) else "faceted"
+	var PL_load = load("res://scripts/PieceLibrary.gd")
+	PL_load.apply_skin(active_skin)
 
 	sound_enabled = SafeSave.as_bool(data, "sound_enabled", true)
 	daily_streak = maxi(0, SafeSave.as_int(data, "daily_streak", 0))
@@ -1479,6 +1844,22 @@ func load_save() -> void:
 	var ws: Variant = data.get("week_summary", {})
 	week_summary = ws if ws is Dictionary else {}
 	player_callsign = SafeSave.as_str(data, "player_callsign", "Mistik Mimar")
+	player_name_last_changed_day = SafeSave.as_str(data, "player_name_last_changed_day", "")
+	taken_callsigns = []
+	var raw_tk: Variant = data.get("taken_callsigns", [])
+	if typeof(raw_tk) == TYPE_ARRAY:
+		for t in raw_tk:
+			if typeof(t) == TYPE_STRING and str(t) != "" and not taken_callsigns.has(str(t)):
+				taken_callsigns.append(str(t))
+	friends = []
+	var raw_fr: Variant = data.get("friends", [])
+	if typeof(raw_fr) == TYPE_ARRAY:
+		for f in raw_fr:
+			if typeof(f) == TYPE_DICTIONARY and friends.size() < MAX_FRIENDS:
+				friends.append(f)
+	var saved_vb: String = SafeSave.as_str(data, "active_vip_banner", "default")
+	active_vip_banner = saved_vb if VIP_BANNERS.has(saved_vb) else "default"
+	vip_banner_last_changed_day = SafeSave.as_str(data, "vip_banner_last_changed_day", "")
 	clan_id = SafeSave.as_str(data, "clan_id", "")
 	clan_name = SafeSave.as_str(data, "clan_name", "")
 	clan_palette = SafeSave.as_str(data, "clan_palette", "jade")
