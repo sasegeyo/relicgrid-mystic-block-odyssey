@@ -75,10 +75,14 @@ var _active_floating_labels: Array[Label] = []
 ## Oyun sonu perde kapanışı: >= 0 iken r >= _curtain_row_cutoff satırları grileşir (Revive'da -1 olur).
 var _curtain_row_cutoff: int = -1
 var _curtain_tween: Tween = null
+const RuneSweep := preload("res://scripts/RuneSweep.gd")
+var _sweep := RuneSweep.new()
 
 
 func _ready() -> void:
 	ThemeManager.register_hit_blocker(self)  # düğme dokunma halkaları buraya taşmaz
+	_sweep.z_index = 5
+	add_child(_sweep)
 	_rng.randomize()
 	_pool_tile_tex = _build_tile_fx_texture(24)
 	resized.connect(_recalculate_metrics)
@@ -189,6 +193,7 @@ func _fits_tutorial(piece_data: Dictionary, anchor: Vector2i) -> bool:
 
 
 func setup_from_level(config: Dictionary) -> void:
+	_sweep.reset()
 	_static_dirty = true
 	rows = int(config.get("rows", 8))
 	cols = int(config.get("cols", 8))
@@ -836,6 +841,10 @@ func update_hover_preview(piece_data: Dictionary, global_visual_center: Vector2)
 				var sim_c: Dictionary = _simulate_completed_lines(piece_data, cand)
 				var clr_cnt: int = (sim_c["rows"] as Array).size() + (sim_c["cols"] as Array).size()
 				var score: float = dist - float(clr_cnt) * 0.15
+				# Sınırdaki ufak el titreşimlerinde mevcut önizlemeyi koru.
+				# Merkeze doğrudan nişan alma ve öğretici hedefleri önceliklidir.
+				if ghost_valid and cand == ghost_anchor and is_same(piece_data, ghost_piece) and tutorial_cells.is_empty():
+					score -= 0.04
 				if score < best_score:
 					best_score = score
 					best_anchor = cand
@@ -1029,6 +1038,8 @@ func place_piece(piece_data: Dictionary, anchor: Vector2i) -> Dictionary:
 	for coord in placed_coords:
 		wave_origin += Vector2(coord)
 	wave_origin /= float(maxi(1, placed_coords.size()))
+	if lines_count > 0 and not JuicyEffectsManager.reduced_motion() and DisplayServer.get_name() != "headless" and JuicyEffectsManager.fx_admit(1.0, JuicyEffectsManager.FxPrio.MID):
+		_sweep.play(full_rows, full_cols, wave_origin, get_cell_rect(0, 0).get_center(), cell_size + cell_gap, rows, cols, fever_moves_left > 0)
 
 	var combo_rescued: bool = false
 	var combo_lost: bool = false
@@ -1219,7 +1230,7 @@ func place_piece(piece_data: Dictionary, anchor: Vector2i) -> Dictionary:
 			center += Vector2(board_origin.x + board_pixel_size.x * 0.5, get_cell_rect(row, 0).get_center().y)
 		for col in full_cols:
 			center += Vector2(get_cell_rect(0, col).get_center().x, board_origin.y + board_pixel_size.y * 0.5)
-		_spawn_floating_text("+%d" % total_gained, center / float(lines_count), COLOR_GOLD_GLOW, 36)
+		_spawn_floating_text("+%d" % total_gained, center / float(lines_count), COLOR_GOLD_GLOW, 36, 0.14)
 	else:
 		AudioManager.play_place()
 		_spawn_floating_text("+%d" % total_gained, anchor_center, COLOR_PARCHMENT, 21)
@@ -1424,7 +1435,7 @@ func _compute_piece_visual_center(coords: Array[Vector2i]) -> Vector2:
 	return sum / float(coords.size())
 
 
-func _spawn_floating_text(text_val: String, pos: Vector2, col: Color, font_sz: int) -> void:
+func _spawn_floating_text(text_val: String, pos: Vector2, col: Color, font_sz: int, delay: float = 0.0) -> void:
 	# Süresi dolmuş etiketleri temizle
 	var alive: Array[Label] = []
 	for prev in _active_floating_labels:
@@ -1468,7 +1479,12 @@ func _spawn_floating_text(text_val: String, pos: Vector2, col: Color, font_sz: i
 
 	if is_inside_tree():
 		var tw := lbl.create_tween()
+		if delay > 0.0 and not JuicyEffectsManager.reduced_motion():
+			lbl.hide()
+			tw.tween_interval(delay)
+			tw.tween_callback(lbl.show)
 		tw.set_parallel(true)
+		tw.chain()
 		if not JuicyEffectsManager.reduced_motion():
 			tw.tween_property(lbl, "position:y", lbl.position.y - 52.0, 0.72).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 		tw.tween_property(lbl, "modulate:a", 0.0, 0.72).set_delay(0.16)
@@ -1697,8 +1713,12 @@ func _draw() -> void:
 
 	for rr in ghost_clear_rows:
 		_draw_line_preview_row(rr, gold_wave)
+		RuneSweep.draw_mark(self, get_cell_rect(rr, 0).get_center(), cell_size * 0.17, gold_wave)
+		RuneSweep.draw_mark(self, get_cell_rect(rr, cols - 1).get_center(), cell_size * 0.17, gold_wave)
 	for cc in ghost_clear_cols:
 		_draw_line_preview_col(cc, gold_wave)
+		RuneSweep.draw_mark(self, get_cell_rect(0, cc).get_center(), cell_size * 0.17, gold_wave)
+		RuneSweep.draw_mark(self, get_cell_rect(rows - 1, cc).get_center(), cell_size * 0.17, gold_wave)
 
 	# FEVER / ATEŞ MODU veya Aktif Kombo Tahta Aurası
 	if fever_moves_left > 0 and active_booster == "":

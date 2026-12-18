@@ -40,10 +40,12 @@ const NoticeModalScript := preload("res://scripts/NoticeModal.gd")
 
 
 func _ready() -> void:
-	if not AnalyticsManager.has_consent_decision or not GameState.first_launch_done:
-		Engine.set_meta("first_menu_session", true)
 	var cfg := ConfigFile.new()
 	cfg.load(ThemeManager.SETTINGS_PATH)
+	if not AnalyticsManager.has_consent_decision or not cfg.get_value("play", "menu_seen", GameState.first_launch_done):
+		Engine.set_meta("first_menu_session", true)
+		cfg.set_value("play", "menu_seen", true)
+		cfg.save(ThemeManager.SETTINGS_PATH)
 	var saved := BoardSaveManager.get_latest_run()
 	_selected_mode = int(cfg.get_value("play", "mode", saved.get("mode", GameState.PlayMode.MODE_NORMAL_ENDLESS)))
 	if not GameState.PlayMode.values().has(_selected_mode):

@@ -38,6 +38,16 @@ func run() -> void:
 	for b in game._quick_booster_btns.values():
 		check(b.size.y >= 96 and b.size.x >= 96, "Güçlendirici en az 48 dp")
 	check(game.grid_board.get_board_global_rect().size.x >= 720 * 0.92, "Tahta genişliği")
+	var board = game.grid_board
+	var dot := {"cells": [Vector2i.ZERO], "width": 1, "height": 1}
+	var origin: Vector2 = board.get_cell_global_center(2, 2)
+	var step: float = board.cell_size + board.cell_gap
+	board.update_hover_preview(dot, origin)
+	var near = board.update_hover_preview(dot, origin + Vector2(0.51 * step, 0))
+	check(near.anchor == Vector2i(2, 2), "Hücre sınırında titreşim önlendi")
+	var far = board.update_hover_preview(dot, origin + Vector2(0.54 * step, 0))
+	check(far.anchor == Vector2i(3, 2), "Bilinçli kaydırma yeni hücreye geçti")
+	board.clear_ghost_preview()
 	game.queue_free()
 	await process_frame
 	quit(1 if failures else 0)

@@ -195,7 +195,8 @@ const ART_ICONS: Dictionary = {
 }
 ## Yazı tipleri (OFL): dosyalar yoksa Godot'un varsayılan yazı tipi kullanılır.
 const FONT_BODY_PATH: String = "res://assets/fonts/Nunito-Variable.ttf"
-const FONT_DISPLAY_PATH: String = "res://assets/fonts/Nunito-Variable.ttf"
+const FONT_DISPLAY_PATH: String = FONT_BODY_PATH
+const FONT_ROUND_PATH: String = FONT_BODY_PATH
 
 const LANG_ORDER: Array = ["tr", "en", "es", "pt", "de", "fr", "ru", "ja", "ko", "zh"]
 const LANG_NAMES: Dictionary = {

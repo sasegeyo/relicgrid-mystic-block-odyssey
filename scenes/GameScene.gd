@@ -122,11 +122,6 @@ func _ready() -> void:
 	DailyQuests.quest_completed.connect(_on_quest_completed)
 	ThemeManager.theme_changed.connect(_on_theme_changed)
 
-	var prefs := ConfigFile.new()
-	prefs.load(ThemeManager.SETTINGS_PATH)
-	prefs.set_value("play", "mode", int(GameState.active_mode))
-	prefs.set_value("play", "stage", GameState.selected_stage)
-	prefs.save(ThemeManager.SETTINGS_PATH)
 	if not _try_resume_saved_run():
 		_start_configured_level(true)
 	# İlk açılış bayrağı oyuncu ilk bölüme gerçekten GİRDİKTEN sonra kaydedilir.
@@ -564,7 +559,7 @@ func _build_layout() -> void:
 	_fever_row.size_flags_stretch_ratio = 1.0
 	_fever_row.add_theme_constant_override("separation", 6)
 	_fever_row.hide()
-	_fever_lbl = ThemeManager.make_label("FEVER", 14, Color("#F59E0B"))
+	_fever_lbl = ThemeManager.make_label("FEVER", 18, "text_main")
 	_fever_row.add_child(_fever_lbl)
 	_fever_bar = ProgressBar.new()
 	_fever_bar.min_value = 0.0
@@ -757,6 +752,11 @@ func _build_layout() -> void:
 
 
 func _start_configured_level(clear_save: bool = true) -> void:
+	var prefs := ConfigFile.new()
+	prefs.load(ThemeManager.SETTINGS_PATH)
+	prefs.set_value("play", "mode", int(GameState.active_mode))
+	prefs.set_value("play", "stage", GameState.selected_stage)
+	prefs.save(ThemeManager.SETTINGS_PATH)
 	if clear_save:
 		BoardSaveManager.clear_saved_run(int(GameState.active_mode), GameState.selected_stage)
 	AnalyticsManager.log_event("game_started", {"mode": int(GameState.active_mode), "stage": GameState.selected_stage, "resumed": not clear_save})
@@ -1103,8 +1103,8 @@ func show_combo_popup(msg: String, col: Color = Color("#FDE68A"), base_size: int
 		return
 	_combo_label.scale = Vector2(0.50, 0.50)
 	var is_big_popup: bool = base_size > 34 or msg.find("×") != -1 or msg.find("x") != -1 or msg.find("★") != -1
-	if is_big_popup:
-		var c_pos: Vector2 = _combo_label.global_position + _combo_label.size * 0.5
+	if is_big_popup and base_size == 34:
+		var c_pos: Vector2 = _combo_label.get_global_rect().get_center()
 		JuicyEffectsManager.spawn_starburst(c_pos, col)
 	_combo_tilt_sign = -_combo_tilt_sign
 	_combo_label.rotation_degrees = _combo_tilt_sign * (4.0 if is_big_popup else 2.0)
@@ -2880,10 +2880,10 @@ func _on_fever_changed(charge: float, moves_left: int) -> void:
 	_fever_bar.value = clampf(charge, 0.0, 1.0)
 	if moves_left > 0:
 		_fever_lbl.text = "★ FEVER x2 (%d)" % moves_left
-		_fever_lbl.add_theme_color_override("font_color", Color("#F97316"))
+		_fever_lbl.add_theme_color_override("font_color", Color("#A63C07") if ThemeManager.is_light_theme() else Color("#FFAF63"))
 	else:
 		_fever_lbl.text = "FEVER %d%%" % int(round(charge * 100.0))
-		_fever_lbl.add_theme_color_override("font_color", ThemeManager.get_color("gold_light"))
+		_fever_lbl.add_theme_color_override("font_color", ThemeManager.get_color("text_main"))
 
 
 func _bounce_score_pill() -> void:
