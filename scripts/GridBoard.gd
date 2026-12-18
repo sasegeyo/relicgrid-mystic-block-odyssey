@@ -404,6 +404,8 @@ func _return_fx_node(sp: Sprite2D) -> void:
 
 
 func _spawn_pooled_wave_pop(r: int, c: int, col: Color, delay: float) -> void:
+	if JuicyEffectsManager.reduced_motion():
+		return
 	var sp: Sprite2D = _get_pooled_fx_node()
 	var rect: Rect2 = get_cell_rect(r, c)
 	var tex_sz: float = maxf(1.0, float(_pool_tile_tex.get_width()))
@@ -1008,7 +1010,6 @@ func place_piece(piece_data: Dictionary, anchor: Vector2i) -> Dictionary:
 		placed_coords.append(Vector2i(c, r))
 		idx_in_piece += 1
 
-	AudioManager.play_place()
 
 	# Tamamlanan satır/sütun, yıldırım, engel/komşu hasarı ve Fever ek temizlemeleri ortak saf simülatörden hesaplanır
 	var sim_state: Dictionary = BoardSim.snapshot_from_board(self)
@@ -1024,7 +1025,10 @@ func place_piece(piece_data: Dictionary, anchor: Vector2i) -> Dictionary:
 	var cleared_n: int = 0
 	var ice_cracked_any: bool = bool(sim_res["ice_cracked_any"])
 
-	var wave_origin: Vector2 = Vector2(float(anchor.x), float(anchor.y))
+	var wave_origin := Vector2.ZERO
+	for coord in placed_coords:
+		wave_origin += Vector2(coord)
+	wave_origin /= float(maxi(1, placed_coords.size()))
 
 	var combo_rescued: bool = false
 	var combo_lost: bool = false
@@ -1188,7 +1192,6 @@ func place_piece(piece_data: Dictionary, anchor: Vector2i) -> Dictionary:
 		if fever_charge >= 1.0:
 			fever_moves_left = 5
 			fever_activated = true
-			AudioManager.play_fever_activate()
 	fever_changed.emit(fever_charge, fever_moves_left)
 
 	var coins_gained: int = 0
@@ -1199,7 +1202,11 @@ func place_piece(piece_data: Dictionary, anchor: Vector2i) -> Dictionary:
 	# Ses, Kamera Sarsıntısı ve Yüzen Puanlar
 	var anchor_center: Vector2 = _compute_piece_visual_center(placed_coords)
 	if lines_count > 0:
-		AudioManager.play_line_clear(maxi(lines_count, streak_count), lines_count)
+		if not is_real_all_clear(lines_count, cleared_n, get_occupied_count()):
+			if fever_activated:
+				AudioManager.play_fever_activate()
+			else:
+				AudioManager.play_line_clear(maxi(lines_count, streak_count), lines_count)
 		if ice_cracked_any:
 			AudioManager.play_ice_crack()
 		if lines_count >= 2 or streak_count >= 3:
@@ -1207,10 +1214,14 @@ func place_piece(piece_data: Dictionary, anchor: Vector2i) -> Dictionary:
 			JuicyEffectsManager.shake(shake_amt, 0.16)
 			if lines_count >= 2 or get_occupied_count() == 0:
 				JuicyEffectsManager.hit_stop(0.035)
-		_spawn_floating_text("+%d" % total_gained, anchor_center, COLOR_GOLD_GLOW, 28)
-		if special_runes_cleared > 0:
-			_spawn_floating_text("RÜN +%d" % (special_runes_cleared * 250), anchor_center + Vector2(0, 30), COLOR_GOLD_GLOW, 22)
+		var center := Vector2.ZERO
+		for row in full_rows:
+			center += Vector2(board_origin.x + board_pixel_size.x * 0.5, get_cell_rect(row, 0).get_center().y)
+		for col in full_cols:
+			center += Vector2(get_cell_rect(0, col).get_center().x, board_origin.y + board_pixel_size.y * 0.5)
+		_spawn_floating_text("+%d" % total_gained, center / float(lines_count), COLOR_GOLD_GLOW, 36)
 	else:
+		AudioManager.play_place()
 		_spawn_floating_text("+%d" % total_gained, anchor_center, COLOR_PARCHMENT, 21)
 
 	if curse_spread_count > 0:
@@ -1420,6 +1431,10 @@ func _spawn_floating_text(text_val: String, pos: Vector2, col: Color, font_sz: i
 		if is_instance_valid(prev) and not prev.is_queued_for_deletion():
 			alive.append(prev)
 	_active_floating_labels = alive
+	while _active_floating_labels.size() >= 2:
+		var old: Label = _active_floating_labels.pop_front()
+		old.hide()
+		old.queue_free()
 
 	var target_pos: Vector2 = pos - Vector2(130, 22)
 	# Çakışma önleme: yakın konumda aktif uçan yazı varsa yukarı kaydır
@@ -1452,9 +1467,10 @@ func _spawn_floating_text(text_val: String, pos: Vector2, col: Color, font_sz: i
 	_active_floating_labels.append(lbl)
 
 	if is_inside_tree():
-		var tw := create_tween()
+		var tw := lbl.create_tween()
 		tw.set_parallel(true)
-		tw.tween_property(lbl, "position:y", lbl.position.y - 52.0, 0.72).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		if not JuicyEffectsManager.reduced_motion():
+			tw.tween_property(lbl, "position:y", lbl.position.y - 52.0, 0.72).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 		tw.tween_property(lbl, "modulate:a", 0.0, 0.72).set_delay(0.16)
 		tw.chain().tween_callback(func() -> void:
 			_active_floating_labels.erase(lbl)
@@ -1533,12 +1549,12 @@ func _draw_static() -> void:
 		return
 	var canvas: Control = _static_layer
 	var td: Dictionary = ThemeManager.get_theme_data()
-	var c_frame_bg: Color = td["card_dark"]
+	var c_frame_bg: Color = Color("#131931")
 	var c_frame_border: Color = td["border_gold"]
-	var c_empty_a: Color = td["cell_a"]
-	var c_empty_b: Color = td["cell_b"]
-	var c_stroke: Color = td["cell_stroke"]
-	var c_void: Color = td["void_hole"]
+	var c_empty_a: Color = Color("#293454")
+	var c_empty_b: Color = Color("#273251")
+	var c_stroke: Color = Color("#19213D")
+	var c_void: Color = Color("#10142A")
 
 	var outer_pad: float = 4.0
 	var frame_rect := Rect2(

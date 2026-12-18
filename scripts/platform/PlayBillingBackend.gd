@@ -3,10 +3,10 @@ extends RefCounted
 ## Gerçek GodotGooglePlayBilling eklentisini sarar; masaüstü/test ortamında mock eklenti ile test edilebilir.
 
 const SafeSave := preload("res://scripts/SafeSave.gd")
-const TestMode := preload("res://scripts/TestMode.gd")
+const SavePaths := preload("res://scripts/SavePaths.gd")
 
 ## Testlerde user://_test/ altına gider (TestMode); gerçek oyuncu kaydına dokunulmaz.
-var TOKENS_SAVE_PATH: String = TestMode.p("user://billing_tokens.json")
+var TOKENS_SAVE_PATH: String = SavePaths.p("user://billing_tokens.json")
 const MAX_PROCESSED_TOKENS: int = 500
 
 var _plugin: Object = null

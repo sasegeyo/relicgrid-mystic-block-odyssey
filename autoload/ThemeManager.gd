@@ -186,16 +186,16 @@ const THEME_ORDER: Array = ["pastel_light", "obsidian_gold", "glacier_rune", "cr
 const FREE_THEME_IDS: Array = ["pastel_light", "pastel_dark", "pastel_midnight", "emerald_temple", ""]
 
 
-const TestMode := preload("res://scripts/TestMode.gd")
-var SETTINGS_PATH: String = TestMode.p("user://settings.cfg")
+const SavePaths := preload("res://scripts/SavePaths.gd")
+var SETTINGS_PATH: String = SavePaths.p("user://settings.cfg")
 const ICON_DIR: String = "res://assets/icons/"
 const ART_DIR: String = "res://assets/art/"
 const ART_ICONS: Dictionary = {
 	"coin": "icon_coin"
 }
 ## Yazı tipleri (OFL): dosyalar yoksa Godot'un varsayılan yazı tipi kullanılır.
-const FONT_BODY_PATH: String = "res://assets/fonts/Rubik-Variable.ttf"
-const FONT_DISPLAY_PATH: String = "res://assets/fonts/Cinzel-Variable.ttf"
+const FONT_BODY_PATH: String = "res://assets/fonts/Nunito-Variable.ttf"
+const FONT_DISPLAY_PATH: String = "res://assets/fonts/Nunito-Variable.ttf"
 
 const LANG_ORDER: Array = ["tr", "en", "es", "pt", "de", "fr", "ru", "ja", "ko", "zh"]
 const LANG_NAMES: Dictionary = {
@@ -787,8 +787,8 @@ func _enforce_touch_min(b: BaseButton) -> void:
 const HitPadScript := preload("res://scripts/HitPad.gd")
 ## Android'in önerdiği en küçük dokunma alanı.
 const HIT_TARGET_DP: float = 48.0
-## Masaüstünde/bilinmeyen cihazda referans: 412 dp genişlikli telefon, 720 birim → 48 dp ≈ 84 birim.
-const HIT_REF_UNITS: float = 84.0
+## Masaüstünde/bilinmeyen cihazda referans: 360 dp genişlikli telefon, 720 birim → 48 dp ≈ 96 birim.
+const HIT_REF_UNITS: float = 96.0
 var _hit_buttons: Array = []
 var _hit_blockers: Array = []
 
@@ -1041,7 +1041,6 @@ func toggle_reduced_motion() -> bool:
 	return reduced_motion
 
 
-const FONT_ROUND_PATH: String = "res://assets/fonts/Nunito-Variable.ttf"
 
 
 func _make_cjk_fallback_font() -> SystemFont:
@@ -1057,26 +1056,12 @@ func _make_cjk_fallback_font() -> SystemFont:
 
 func _setup_fonts() -> void:
 	var cjk_fb: SystemFont = _make_cjk_fallback_font()
-	font_body = _load_font(FONT_BODY_PATH, 500)
+	font_body = _load_font(FONT_BODY_PATH, 650)
 	font_display = _load_font(FONT_DISPLAY_PATH, 900)
 	if font_body != null:
 		font_body.fallbacks = [cjk_fb]
 	if font_display != null:
 		font_display.fallbacks = [font_body, cjk_fb] if font_body != null else [cjk_fb]
-	# Hamur temasında yuvarlak uçlu ve tam Türkçe destekli Nunito; eksik harfler için Rubik ve CJK Sistem fontu yedek
-	if bool(get_theme_data().get("clay", false)) and ResourceLoader.exists(FONT_ROUND_PATH):
-		var rubik: Font = font_body
-		var r_body: Font = _load_font(FONT_ROUND_PATH, 600)
-		var r_disp: Font = _load_font(FONT_ROUND_PATH, 800)
-		if r_body != null and r_disp != null:
-			if rubik != null:
-				r_body.fallbacks = [rubik, cjk_fb]
-				r_disp.fallbacks = [rubik, cjk_fb]
-			else:
-				r_body.fallbacks = [cjk_fb]
-				r_disp.fallbacks = [cjk_fb]
-			font_body = r_body
-			font_display = r_disp
 	if font_body != null:
 		var t := Theme.new()
 		t.default_font = font_body
@@ -1096,7 +1081,7 @@ func _load_font(path: String, weight: int) -> Font:
 
 
 func is_full_color_icon(icon_name: String) -> bool:
-	return ART_ICONS.has(icon_name)
+	return ART_ICONS.has(icon_name) or ResourceLoader.exists(ICON_DIR + icon_name + ".svg")
 
 
 func get_art(art_name: String) -> Texture2D:

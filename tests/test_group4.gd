@@ -39,9 +39,9 @@ func _run() -> void:
 
 	tm.lang = "tr"
 
-	# 1) Booster ikonları düz SVG olmalı, çekiç ve bomba ayrı olmalı
+	# 1) Booster ikonları altın konturlu SVG olmalı, çekiç ve bomba ayrı olmalı
 	for bid in ["hammer", "rotate", "refresh", "bomb"]:
-		_assert(not tm.is_full_color_icon(bid), "Booster '%s' düz SVG ikon kullanıyor" % bid)
+		_assert(tm.is_full_color_icon(bid) and tm.get_icon(bid).resource_path.ends_with(".svg"), "Booster '%s' altın konturlu SVG ikon kullanıyor" % bid)
 		_assert(tm.get_icon(bid) != null, "Booster '%s' ikonu yüklendi" % bid)
 	_assert(tm.get_icon("hammer") != tm.get_icon("bomb"), "Çekiç ve bomba ikonları farklı")
 

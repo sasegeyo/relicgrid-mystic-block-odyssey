@@ -6,10 +6,10 @@ const ScenePreloader := preload("res://scripts/ScenePreloader.gd")
 ## kampanyada ise her bölüm ayrı kaydedilir (user://saved_run_0_s<bolum>.json):
 ## başka bir bölüme veya moda başlamak yarım kalan kaydı silmez.
 
-const TestMode := preload("res://scripts/TestMode.gd")
-var SAVED_RUN_TEMPLATE: String = TestMode.p("user://saved_run_%d.json")
-var SAVED_CAMPAIGN_TEMPLATE: String = TestMode.p("user://saved_run_0_s%d.json")
-var LEGACY_SAVED_RUN_PATH: String = TestMode.p("user://saved_run.json")
+const SavePaths := preload("res://scripts/SavePaths.gd")
+var SAVED_RUN_TEMPLATE: String = SavePaths.p("user://saved_run_%d.json")
+var SAVED_CAMPAIGN_TEMPLATE: String = SavePaths.p("user://saved_run_0_s%d.json")
+var LEGACY_SAVED_RUN_PATH: String = SavePaths.p("user://saved_run.json")
 
 
 ## Kayıt birleştirme: kare başına en fazla bir ertelenmiş yazma; PAUSED, WM_CLOSE_REQUEST ve EXIT_TREE'de hemen yazılır.
@@ -226,7 +226,7 @@ func get_latest_run() -> Dictionary:
 	_join_write()
 	var latest: Dictionary = {}
 	var seen: Dictionary = {}
-	var dir := DirAccess.open(TestMode.dir())
+	var dir := DirAccess.open(SavePaths.dir())
 	if dir != null:
 		dir.list_dir_begin()
 		var fname: String = dir.get_next()
@@ -238,7 +238,7 @@ func get_latest_run() -> Dictionary:
 					base_name = base_name.substr(0, base_name.length() - suffix.length())
 			if not dir.current_is_dir() and base_name.begins_with("saved_run_") and base_name.ends_with(".json") and not seen.has(base_name):
 				seen[base_name] = true
-				var full_p: String = TestMode.dir() + base_name
+				var full_p: String = SavePaths.dir() + base_name
 				var data: Dictionary = (_pending_saves[full_p] as Dictionary).duplicate(true) if _pending_saves.has(full_p) else _read_json(full_p)
 				if not data.is_empty():
 					if latest.is_empty() or SafeSave.as_int(data, "saved_at", 0) > SafeSave.as_int(latest, "saved_at", 0):

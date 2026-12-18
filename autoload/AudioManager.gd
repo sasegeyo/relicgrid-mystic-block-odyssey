@@ -4,8 +4,8 @@ extends Node
 ## opsiyonel Inspector AudioStream yuvaları, prosedürel 16-bit mono PCM sentezleyici
 ## ve mobil Input.vibrate_handheld desteği sağlar.
 
-const TestMode := preload("res://scripts/TestMode.gd")
-var SETTINGS_PATH: String = TestMode.p("user://settings.cfg")
+const SavePaths := preload("res://scripts/SavePaths.gd")
+var SETTINGS_PATH: String = SavePaths.p("user://settings.cfg")
 const POOL_CHANNELS: int = 8
 const SFX_BUS_NAME: String = "SFX"
 const MUSIC_BUS_NAME: String = "Music"
@@ -319,41 +319,11 @@ func play_line_clear(combo: int = 1, lines_count: int = 1) -> void:
 			_play_stream(combo_clear, note_pitch, -1.5)
 		else:
 			_play_stream(clear, note_pitch, -1.5)
-		# Çoklu satır temizlemede (2+ satır) sıcak armonik parıltı katmanı
-		if lc >= 2 and _multi_clear_stream != null and not sound_muted and DisplayServer.get_name() != "headless":
-			var m_pitch: float = clampf(1.0 + float(mini(lc - 2, 3)) * 0.08, 1.0, MAX_PITCH_SCALE)
-			get_tree().create_timer(0.038, true, false, true).timeout.connect(func() -> void:
-				_play_stream(_multi_clear_stream, m_pitch, -2.5, "multi_clear", 45)
-			)
-		# Yüksek kombolarda (x5+) tavanı aşmadan ekstra kristal çan katmanı
-		if c >= 5 and _combo_chime_stream != null and not sound_muted and DisplayServer.get_name() != "headless":
-			var chime_pitch: float = clampf(1.0 + float(mini(c - 5, 5)) * 0.05, 1.0, MAX_PITCH_SCALE)
-			get_tree().create_timer(0.065, true, false, true).timeout.connect(func() -> void:
-				_play_stream(_combo_chime_stream, chime_pitch, -3.5, "combo_chime", 55)
-			)
 	_trigger_combo_haptic(maxi(c, lc))
 
 
 func _trigger_combo_haptic(combo: int) -> void:
-	if haptics_muted or not OS.has_feature("mobile"):
-		return
-	if combo <= 1:
-		trigger_haptic(HapticStrength.LIGHT)
-	elif combo == 2:
-		# Çift ritmik nabız: tık-BUM (ignore_time_scale = true: hit_stop sırasında ritim kaymaz)
-		Input.vibrate_handheld(16, 0.55)
-		get_tree().create_timer(0.065, true, false, true).timeout.connect(func() -> void:
-			Input.vibrate_handheld(28, 0.85)
-		)
-	else:
-		# Üçlü ritmik nabız: tık-tık-BUM! (ignore_time_scale = true)
-		Input.vibrate_handheld(14, 0.50)
-		get_tree().create_timer(0.055, true, false, true).timeout.connect(func() -> void:
-			Input.vibrate_handheld(18, 0.72)
-		)
-		get_tree().create_timer(0.115, true, false, true).timeout.connect(func() -> void:
-			Input.vibrate_handheld(42, 1.0)
-		)
+	trigger_haptic(HapticStrength.HEAVY if combo >= 4 else (HapticStrength.MEDIUM if combo >= 2 else HapticStrength.LIGHT))
 
 
 func play_all_clear() -> void:

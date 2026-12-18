@@ -225,6 +225,7 @@ const EXACT: Dictionary = {
 		"Günlük oyunu tamamla": "Completa el reto diario"
 	},
 	"pt": {
+		"EFSANE!": "LENDÁRIO!", "DURDURULAMAZ!": "IMPARÁVEL!",
 		"PAZAR": "LOJA", "Pazar": "Loja", "GERİ": "VOLTAR", "AKTİF": "ATIVO", "VIP AÇ": "VIRAR VIP",
 		"Banner reklam yok": "Sem banners", "JOKER KARTLARI": "CARTAS CURINGA",
 		"ALTIN HAZİNESİ": "TESOURO DE OURO", "TEMALAR": "TEMAS", "ALTIN YIĞINI": "PILHA DE OURO",
@@ -249,6 +250,7 @@ const EXACT: Dictionary = {
 		"SONSUZ MOD": "MODO INFINITO", "NORMAL": "NORMAL", "ÖZEL": "ESPECIAL", "EN İYİ": "RECORDE", "OYNA": "JOGAR"
 	},
 	"de": {
+		"EFSANE!": "LEGENDÄR!", "DURDURULAMAZ!": "UNAUFHALTSAM!",
 		"PAZAR": "SHOP", "Pazar": "Shop", "GERİ": "ZURÜCK", "AKTİF": "AKTIV", "VIP AÇ": "VIP HOLEN",
 		"Banner reklam yok": "Keine Bannerwerbung", "JOKER KARTLARI": "JOKER-KARTEN",
 		"ALTIN HAZİNESİ": "GOLDSCHATZ", "TEMALAR": "THEMEN", "ALTIN YIĞINI": "GOLDHAUFEN",
@@ -273,6 +275,7 @@ const EXACT: Dictionary = {
 		"SONSUZ MOD": "ENDLOSMODUS", "NORMAL": "NORMAL", "ÖZEL": "SPEZIAL", "EN İYİ": "REKORD", "OYNA": "SPIELEN"
 	},
 	"fr": {
+		"EFSANE!": "LÉGENDAIRE !", "DURDURULAMAZ!": "INARRÊTABLE !",
 		"PAZAR": "BOUTIQUE", "Pazar": "Boutique", "GERİ": "RETOUR", "AKTİF": "ACTIF", "VIP AÇ": "PASSER VIP",
 		"Banner reklam yok": "Sans bannière", "JOKER KARTLARI": "CARTES JOKER",
 		"ALTIN HAZİNESİ": "TRÉSOR D'OR", "TEMALAR": "THÈMES", "ALTIN YIĞINI": "TAS D'OR",
@@ -297,6 +300,7 @@ const EXACT: Dictionary = {
 		"SONSUZ MOD": "MODE INFINI", "NORMAL": "NORMAL", "ÖZEL": "SPÉCIAL", "EN İYİ": "RECORD", "OYNA": "JOUER"
 	},
 	"ru": {
+		"EFSANE!": "ЛЕГЕНДАРНО!", "DURDURULAMAZ!": "НЕУДЕРЖИМО!",
 		"PAZAR": "МАГАЗИН", "Pazar": "Магазин", "GERİ": "НАЗАД", "AKTİF": "АКТИВНО", "VIP AÇ": "VIP",
 		"Banner reklam yok": "Без баннеров", "JOKER KARTLARI": "КАРТЫ ДЖОКЕРОВ",
 		"ALTIN HAZİNESİ": "ЗОЛОТАЯ КАЗНА", "TEMALAR": "ТЕМЫ", "ALTIN YIĞINI": "ГОРСТЬ ЗОЛОТА",
@@ -321,6 +325,7 @@ const EXACT: Dictionary = {
 		"SONSUZ MOD": "БЕСКОНЕЧНЫЙ", "NORMAL": "ОБЫЧНЫЙ", "ÖZEL": "ОСОБЫЙ", "EN İYİ": "РЕКОРД", "OYNA": "ИГРАТЬ"
 	},
 	"ja": {
+		"EFSANE!": "伝説級！", "DURDURULAMAZ!": "止まらない！",
 		"PAZAR": "ショップ", "Pazar": "ショップ", "GERİ": "戻る", "AKTİF": "有効", "VIP AÇ": "VIP購入",
 		"Banner reklam yok": "バナー広告なし", "JOKER KARTLARI": "ジョーカーカード",
 		"ALTIN HAZİNESİ": "ゴールド宝庫", "TEMALAR": "テーマ", "ALTIN YIĞINI": "ゴールドの山",
@@ -344,6 +349,7 @@ const EXACT: Dictionary = {
 		"SONSUZ MOD": "エンドレス", "NORMAL": "ノーマル", "ÖZEL": "スペシャル", "EN İYİ": "ベスト", "OYNA": "プレイ"
 	},
 	"ko": {
+		"EFSANE!": "전설적이에요!", "DURDURULAMAZ!": "막을 수 없어요!",
 		"PAZAR": "상점", "Pazar": "상점", "GERİ": "뒤로", "AKTİF": "활성", "VIP AÇ": "VIP 열기",
 		"Banner reklam yok": "배너 광고 제거", "JOKER KARTLARI": "조커 카드",
 		"ALTIN HAZİNESİ": "골드 보물", "TEMALAR": "테마", "ALTIN YIĞINI": "골드 더미",
@@ -367,6 +373,7 @@ const EXACT: Dictionary = {
 		"SONSUZ MOD": "무한 모드", "NORMAL": "일반", "ÖZEL": "스페셜", "EN İYİ": "최고", "OYNA": "플레이"
 	},
 	"zh": {
+		"EFSANE!": "传奇！", "DURDURULAMAZ!": "势不可挡！",
 		"PAZAR": "商店", "Pazar": "商店", "GERİ": "返回", "AKTİF": "已激活", "VIP AÇ": "开通VIP",
 		"Banner reklam yok": "无横幅广告", "JOKER KARTLARI": "道具卡",
 		"ALTIN HAZİNESİ": "金币宝库", "TEMALAR": "主题", "ALTIN YIĞINI": "金币堆",

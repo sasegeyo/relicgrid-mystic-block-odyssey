@@ -9,8 +9,8 @@ extends Node
 const REPORT_SEC: float = 20.0
 const JANK_MS: float = 33.4
 const MAX_SAMPLES: int = 4000
-const TestMode := preload("res://scripts/TestMode.gd")
-var LOG_PATH: String = TestMode.p("user://perf_log.csv")
+const SavePaths := preload("res://scripts/SavePaths.gd")
+var LOG_PATH: String = SavePaths.p("user://perf_log.csv")
 
 var enabled: bool = false
 var _samples: PackedFloat32Array = PackedFloat32Array()

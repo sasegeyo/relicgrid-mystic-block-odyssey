@@ -25,6 +25,7 @@ func _frames(n: int) -> void:
 
 
 func _run() -> void:
+	await process_frame  # Debug ölçeri sahne ağacına ertelenmiş olarak eklenir.
 	var gs = root.get_node("GameState")
 	var bp = root.get_node("BattlePass")
 	var adm = root.get_node("AdManager")

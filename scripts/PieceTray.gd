@@ -788,6 +788,8 @@ func _gui_input(event: InputEvent) -> void:
 
 
 func _try_rotate_at(local_pos: Vector2) -> void:
+	if not rotate_mode_active or _dragging_slot >= 0 or GameState.get_booster_count("rotate") <= 0:
+		return
 	var idx: int = _find_closest_hit_slot(local_pos)
 	if idx < 0:
 		return
@@ -811,33 +813,6 @@ func _try_rotate_at(local_pos: Vector2) -> void:
 	AudioManager.play_booster()
 	queue_redraw()
 	piece_rotated.emit()
-
-
-func _try_rotate_dragging_piece() -> bool:
-	if _dragging_slot < 0 or _dragging_slot >= SLOT_COUNT:
-		return false
-	var piece: Dictionary = slots[_dragging_slot]
-	if piece.is_empty():
-		return false
-	if GameState.get_booster_count("rotate") <= 0:
-		AudioManager.play_invalid()
-		return false
-	var cells_arr: Array[Vector2i] = []
-	for p in piece["cells"]:
-		cells_arr.append(p as Vector2i)
-	if PieceLibrary.is_rotationally_symmetric(cells_arr):
-		AudioManager.play_invalid()
-		symmetric_rotate_rejected.emit()
-		return false
-	var rot: Array[Vector2i] = PieceLibrary.rotate_cells_90(cells_arr)
-	var b: Vector2i = PieceLibrary.compute_bounds(rot)
-	piece["cells"] = rot
-	piece["width"] = b.x
-	piece["height"] = b.y
-	AudioManager.play_booster()
-	_update_drag(_drag_pointer_global)
-	piece_rotated.emit()
-	return true
 
 
 func _input(event: InputEvent) -> void:
@@ -875,12 +850,8 @@ func _input(event: InputEvent) -> void:
 	elif event is InputEventScreenTouch:
 		var st: InputEventScreenTouch = event
 		if st.pressed:
-			# Multi-touch: sürüklerken ikinci parmakla dokununca parçayı döndür (avuç/ekran kenarı 24px teması hariç)
-			if _is_touch_drag and _drag_touch_index >= 0 and st.index != _drag_touch_index:
-				var cpos: Vector2 = to_canvas * st.position
-				var vp_w: float = get_viewport_rect().size.x
-				if vp_w <= 60.0 or (cpos.x >= 24.0 and cpos.x <= vp_w - 24.0):
-					_try_rotate_dragging_piece()
+			# Sürükleme boyunca diğer parmaklar güçlendirici harcayamaz.
+			if _is_touch_drag and st.index != _drag_touch_index:
 				get_viewport().set_input_as_handled()
 		else:
 			# Yalnızca sürüklemeyi başlatan parmak kalkınca bırak; ikinci parmak kalkışı sürüklemeyi kesmesin

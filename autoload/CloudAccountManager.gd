@@ -8,7 +8,7 @@ extends Node
 ## - Kural 21: player_id, display_name veya e-posta kesinlikle analitiğe gönderilmez.
 
 const SafeSave := preload("res://scripts/SafeSave.gd")
-const TestMode := preload("res://scripts/TestMode.gd")
+const SavePaths := preload("res://scripts/SavePaths.gd")
 const PlayGamesBackendScript := preload("res://scripts/platform/PlayGamesBackend.gd")
 const SdkConfig := preload("res://scripts/platform/SdkConfig.gd")
 
@@ -20,7 +20,7 @@ signal conflict_detected(local_summary: Dictionary, cloud_summary: Dictionary)
 const CLOUD_SCHEMA_VERSION: int = 1
 const AUTO_SYNC_MIN_INTERVAL_SEC: int = 60
 
-var ACCOUNT_SAVE_PATH: String = TestMode.p("user://cloud_account.json")
+var ACCOUNT_SAVE_PATH: String = SavePaths.p("user://cloud_account.json")
 
 var _backend: RefCounted = null
 var is_signed_in: bool = false

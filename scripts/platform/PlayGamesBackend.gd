@@ -5,7 +5,7 @@ extends RefCounted
 ## yayın (release) derlemelerinde eklenti yoksa sahte oturum açmaz.
 
 const SafeSave := preload("res://scripts/SafeSave.gd")
-const TestMode := preload("res://scripts/TestMode.gd")
+const SavePaths := preload("res://scripts/SavePaths.gd")
 
 const SNAPSHOT_NAME: String = "relicgrid_cloud_v1"
 const SIM_CLOUD_PATH: String = "user://cloud_snapshot_sim.json"
@@ -17,7 +17,7 @@ signal snapshot_saved(ok: bool, error_msg: String)
 var _plugin: Object = null
 var _plugin_name: String = ""
 var _signals_wired: bool = false
-var _sim_cloud_path: String = TestMode.p(SIM_CLOUD_PATH)
+var _sim_cloud_path: String = SavePaths.p(SIM_CLOUD_PATH)
 ## Testlerde release davranışını simüle etmek için.
 var force_release_mode: bool = false
 
