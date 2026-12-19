@@ -1,7 +1,7 @@
 extends SceneTree
 ## RelicGrid oyun botu (ölçüm aracı, oyunun parçası değil). Gerçek GridBoard + PieceTray ile oynar.
 ## Kullanım: Godot --headless --path . --script res://tools/bot_sim.gd -- mode=campaign stage=40 bot=greedy games=20
-## Argümanlar: mode=normal|special|daily|campaign bot=random|greedy|smart|mid games=N stage=K
+## Argümanlar: mode=normal|special|daily|campaign bot=random|casual|greedy|smart|mid games=N stage=K
 ## maxmoves=M seed0=S fair=0|1 realseed=0|1 ab=anahtar:kol,...
 ## Macera/Günlük: hedefler (puan, satır, mücevher) GameScene.goals_met() ile aynı kuralla sayılır.
 var A := {}
@@ -150,6 +150,26 @@ func greedy_move() -> Dictionary:
 		if not best.is_empty(): return best
 	return {}
 
+# Açık bir temizleme varsa onu seçer, yoksa rastgele yerleştirir.
+# İleri arama yapmaz ve sonraki parçaların sığıp sığmayacağını bilmez.
+func casual_move() -> Dictionary:
+	var clears: Array = []
+	var choices: Array = []
+	var snapshot: Dictionary = tray._board_snapshot()
+	for i in 3:
+		var piece: Dictionary = tray.slots[i]
+		if piece.is_empty():
+			continue
+		for a in anchors(snapshot, piece):
+			var move := {"slot": i, "anchor": a}
+			choices.append(move)
+			var result: Dictionary = board._simulate_completed_lines(piece, a)
+			if not result.rows.is_empty() or not result.cols.is_empty():
+				clears.append(move)
+	var pool := choices if clears.is_empty() else clears
+	return {} if pool.is_empty() else pool[rng.randi_range(0, pool.size() - 1)]
+
+
 func random_move() -> Dictionary:
 	var opts: Array = []
 	for i in range(3):
@@ -229,11 +249,14 @@ func small_trio_solvable(b: Dictionary) -> bool:
 		for x in t: ps.append({"id": x["id"], "cells": x["cells"], "width": x["width"], "height": x["height"]})
 		if solvable(b, ps) == 1: return true
 	return false
+var clear_plans := 0
 var ac_offers := 0
 var ac_searches := 0; var ac_max_us := 0; var ac_sum_us := 0
 var ac_lowocc := 0
 func do_deal(score: int, mv: int = 0) -> void:
 	deals += 1
+	if tray.last_plan_solvable and tray.last_plan_lines > 0:
+		clear_plans += 1
 	if tray.last_all_clear_offer: ac_offers += 1
 	if tray.last_all_clear_search_usec > 0: ac_searches += 1; ac_max_us = maxi(ac_max_us, tray.last_all_clear_search_usec); ac_sum_us += tray.last_all_clear_search_usec
 	var mi := 0
@@ -312,6 +335,7 @@ func run() -> void:
 		while moves < maxmoves:
 			var mv: Dictionary
 			if bot == "random": mv = random_move()
+			elif bot == "casual": mv = casual_move()
 			elif bot == "smart" or bot == "mid": mv = smart_move()
 			else: mv = greedy_move()
 			if mv.is_empty():
@@ -398,12 +422,13 @@ func run() -> void:
 		G_moves.append(moves); G_score.append(score); G_lines.append(lines); G_bclear.append(bclear); G_fever.append(fevers); G_maxstreak.append(maxst)
 		board.queue_free(); tray.queue_free()
 	var out := "RESULT mode=%s bot=%s planner=%s games=%d stage=%s\n" % [mode, bot, A.get("planner", "spawner"), games, A.get("stage", "-")]
-	out += " moves avg=%.0f p10=%.0f p50=%.0f p90=%.0f capped=%d early(<30)=%d\n" % [avg(G_moves), pct(G_moves, .1), pct(G_moves, .5), pct(G_moves, .9), G_capped, G_moves.filter(func(m): return m < 30).size()]
+	out += " moves avg=%.2f p10=%.0f p50=%.0f p90=%.0f capped=%d early(<30)=%d\n" % [avg(G_moves), pct(G_moves, .1), pct(G_moves, .5), pct(G_moves, .9), G_capped, G_moves.filter(func(m): return m < 30).size()]
 	out += " score avg=%.0f p10=%.0f p50=%.0f p90=%.0f | lines avg=%.1f | lines/move=%.3f\n" % [avg(G_score), pct(G_score, .1), pct(G_score, .5), pct(G_score, .9), avg(G_lines), avg(G_lines) / maxf(1, avg(G_moves))]
-	out += " allclear_offers=%d searches=%d avg_ms=%.1f max_ms=%.1f lowocc_deals=%d deals=%d
-" % [ac_offers, ac_searches, ac_sum_us / 1000.0 / maxf(1, ac_searches), ac_max_us / 1000.0, ac_lowocc, deals]
+	out += " allclear_offers=%d searches=%d avg_ms=%.1f max_ms=%.1f lowocc_deals=%d deals=%d\n" % [ac_offers, ac_searches, ac_sum_us / 1000.0 / maxf(1, ac_searches), ac_max_us / 1000.0, ac_lowocc, deals]
 	out += " boardclears/game=%.2f (games with >=1: %d) fever/game=%.2f fever_per_100mv=%.2f maxstreak avg=%.1f max=%d\n" % [avg(G_bclear), G_bclear.filter(func(v): return v > 0).size(), avg(G_fever), 100.0 * avg(G_fever) / maxf(1, avg(G_moves)), avg(G_maxstreak), int(pct(G_maxstreak, 1.0))]
 	out += " rounds=%d dry=%.1f%% clears/round avg=%.2f multi-line moves=%.1f%% of clear-moves\n" % [rounds, 100.0 * dry / maxi(1, rounds), avg(clears_per_round), 100.0 * multi / maxi(1, total_clears_ev)]
+	out += " 1-2 lines/round=%.1f%%\n" % (100.0 * clears_per_round.filter(func(n): return n in [1, 2]).size() / maxi(1, rounds))
+	out += " clearing plans=%d/%d\n" % [clear_plans, deals]
 	var ch_hist := {}
 	for c in chain_lens:
 		var k: String = str(c) if c < 5 else ("5-9" if c < 10 else ("10-19" if c < 20 else "20+"))
@@ -423,7 +448,6 @@ func run() -> void:
 	out += " MOVEBUCKETS" + mbs + "\n"
 	out += " avoidable_unsolvable=%d\n" % avoidable
 	if mode == "campaign" or mode == "daily":
-		out += " GOAL kind=%s score=%d lines=%d gems=%d tier=%d star_moves=%s | wins=%d/%d win_moves avg=%.0f p50=%.0f stars=%s fails=%s
-" % [str(cfg0.get("goal_kind", "")), int(cfg0.get("target_score", 0)), int(cfg0.get("target_lines", 0)), int(cfg0.get("target_gems", 0)), int(cfg0.get("max_shape_tier", 0)), str(cfg0.get("star_moves", [])), wins, games, avg(win_moves), pct(win_moves, .5), str(stars_hist), str(fail_reason)]
+		out += " GOAL kind=%s score=%d lines=%d gems=%d tier=%d star_moves=%s | wins=%d/%d win_moves avg=%.2f p50=%.0f stars=%s fails=%s\n" % [str(cfg0.get("goal_kind", "")), int(cfg0.get("target_score", 0)), int(cfg0.get("target_lines", 0)), int(cfg0.get("target_gems", 0)), int(cfg0.get("max_shape_tier", 0)), str(cfg0.get("star_moves", [])), wins, games, avg(win_moves), pct(win_moves, .5), str(stars_hist), str(fail_reason)]
 	out += " time=%.1fs" % ((Time.get_ticks_msec() - t0) / 1000.0)
 	print(out)

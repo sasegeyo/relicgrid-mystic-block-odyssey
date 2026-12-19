@@ -40,6 +40,7 @@ var record_zone: bool = false
 ## Aktif kombo zinciri boyunca kurtarıcı (satır temizleyen) parça en fazla 1 kez verilir.
 var _combo_rescue_piece_given: bool = false
 ## Son tepsi planlamasının çözülebilirlik sonucu ve yerleştirme sırası (ortak BoardSim ile hesaplanır).
+var last_plan_lines := 0
 var last_plan_solvable: bool = true
 var last_plan_moves: Array = []
 
@@ -553,6 +554,8 @@ func refill_tray(guarantee_fit: bool = false) -> void:
 				var sh_dict: Dictionary = PieceLibrary.get_shape_by_id(bs.id)
 				if not sh_dict.is_empty():
 					planned.append(sh_dict)
+			if occupancy > 0.0 and current_moves_hint < int(RAMP_START_MOVES):
+				planned = _flexible_trio(planned, tier_filtered)
 		else:
 			planned = _plan_tray(tier_filtered, guarantee_fit or not record_zone)
 		_maybe_offer_all_clear(planned, tier_filtered, occupancy)
@@ -595,6 +598,7 @@ func refill_tray(guarantee_fit: bool = false) -> void:
 		var snap_final: Dictionary = _board_snapshot()
 		var ev_final: Dictionary = _sim_eval_tray_deep(snap_final, slots)
 		last_plan_solvable = bool(ev_final["solvable"])
+		last_plan_lines = int(ev_final["lines"])
 		last_plan_moves = ev_final["moves"]
 		last_search = str(ev_final.get("search", "greedy"))
 		if is_block_blast and grid_board.rows == 8 and grid_board.cols == 8 and not last_plan_solvable:
@@ -607,6 +611,52 @@ func refill_tray(guarantee_fit: bool = false) -> void:
 
 	queue_redraw()
 	check_moves_still_possible()
+
+
+## Normal Sonsuz'da yalnızca tek bir sırayla oynanabilen tepsileri azalt.
+## Önce temizleme fırsatını koru, kalan parçalar için birden fazla boşluk ara.
+func _flexible_trio(planned: Array, pool: Array[Dictionary]) -> Array:
+	if planned.size() != SLOT_COUNT:
+		return planned
+	# İlerledikçe fazladan aranan boşluk sayısı kademeli azalır.
+	var min_fits := clampi(5 - int(maxi(0, current_moves_hint - 63) / 25.0), 1, 5)
+	var snap := _board_snapshot()
+	var result := planned.duplicate()
+	var options: Array[Dictionary] = []
+	var changed := false
+	for i in SLOT_COUNT:
+		var best := _sim_best_move(snap, planned[i])
+		if int(best.get("fits", 0)) >= min_fits:
+			continue
+		if options.is_empty():
+			for sh in pool:
+				if sh.cells.size() > 3:
+					continue
+				var move := _sim_best_move(snap, sh)
+				if int(move.get("fits", 0)) >= 2:
+					options.append({"shape": sh, "lines": int(move.lines), "fits": int(move.fits)})
+		var highest := -1
+		var replacement: Dictionary = {}
+		for option in options:
+			var shape: Dictionary = option.shape
+			var repeated := 0
+			for j in SLOT_COUNT:
+				if j != i and result[j].id == shape.id:
+					repeated += 1
+			if repeated >= 2:
+				continue
+			var priority: int = (100 if option.fits >= min_fits else 0) + int(option.lines) * 10 + shape.cells.size()
+			if priority > highest:
+				highest = priority
+				replacement = shape
+		if not replacement.is_empty() and replacement.id != planned[i].id:
+			result[i] = replacement
+			changed = true
+	if changed:
+		var plan := _sim_eval_tray(snap, result)
+		if plan.solvable:
+			return result
+	return planned
 
 
 func _pick_weighted_shape(pool: Array[Dictionary], occupancy: float, _dda_t: float) -> Dictionary:
@@ -1156,6 +1206,7 @@ func _sim_best_move(b: Dictionary, sh: Dictionary, out_list: Variant = null) -> 
 				_sim_col_empty[c] += 1
 	var best: Dictionary = {}
 	var best_score: int = -1
+	var fits := 0
 	for ay in range(R - h + 1):
 		for ax in range(C - w + 1):
 			var ok: bool = true
@@ -1167,6 +1218,7 @@ func _sim_best_move(b: Dictionary, sh: Dictionary, out_list: Variant = null) -> 
 					break
 			if not ok:
 				continue
+			fits += 1
 			_sim_pr.fill(0)
 			_sim_pc.fill(0)
 			var contacts: int = 0
@@ -1197,6 +1249,8 @@ func _sim_best_move(b: Dictionary, sh: Dictionary, out_list: Variant = null) -> 
 			if score > best_score:
 				best_score = score
 				best = {"x": ax, "y": ay, "lines": lines}
+	if not best.is_empty():
+		best["fits"] = fits
 	return best
 
 
