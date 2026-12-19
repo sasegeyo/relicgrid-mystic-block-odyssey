@@ -28,8 +28,8 @@ const AdMobBackendScript := preload("res://scripts/platform/AdMobBackend.gd")
 signal rewarded_ad_finished(placement: String, completed: bool)
 signal interstitial_finished(placement: String)
 
-const TestMode := preload("res://scripts/TestMode.gd")
-var SAVE_PATH: String = TestMode.p("user://ads.json")
+const SavePaths := preload("res://scripts/SavePaths.gd")
+var SAVE_PATH: String = SavePaths.p("user://ads.json")
 const TEST_AD_SECONDS: float = 1.5
 const DAILY_SHOP_REWARDED_LIMIT: int = 4  # x60 altın
 

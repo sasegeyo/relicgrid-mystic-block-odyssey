@@ -104,8 +104,6 @@ var _status_shown_at: float = -100.0
 # Joker (Güçlendirici) Butonları (_joker_toggle_btn test sözleşmesi için null tutulur)
 var _joker_toggle_btn: Button
 var _quick_booster_btns: Dictionary = {}
-var _ad_banner_btn: Button
-var _ad_zone: Control = null
 var _ambient_motes: CPUParticles2D = null
 
 # Modal Katmanı
@@ -193,7 +191,7 @@ func _process(delta: float) -> void:
 	if _is_actively_playing():
 		AdManager.add_play_time(delta)
 	if absf(displayed_score - float(current_score)) > 0.4:
-		displayed_score = lerpf(displayed_score, float(current_score), clampf(delta * 28.0, 0.0, 1.0))
+		displayed_score = lerpf(displayed_score, float(current_score), 1.0 if ThemeManager.reduced_motion else 1.0 - exp(-delta * 12.0))
 		if absf(displayed_score - float(current_score)) < 1.0:
 			displayed_score = float(current_score)
 		_score_val_lbl.text = str(int(round(displayed_score)))
@@ -201,6 +199,7 @@ func _process(delta: float) -> void:
 			_score_holder.queue_redraw()
 	if _ambient_motes != null and is_instance_valid(_ambient_motes):
 		var want_motes: bool = not ThemeManager.reduced_motion
+		_biome_bg.visible = want_motes
 		if _ambient_motes.emitting != want_motes:
 			_ambient_motes.emitting = want_motes
 			_ambient_motes.visible = want_motes
@@ -360,6 +359,7 @@ func _build_layout() -> void:
 	move_child(_bg_rect, 0)
 
 	_biome_bg = Control.new()
+	_biome_bg.modulate.a = 0.24
 	_biome_bg.name = "BiomeAtmosphere"
 	_biome_bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_biome_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -374,7 +374,7 @@ func _build_layout() -> void:
 		motes.position = Vector2(360, 640)
 		motes.emission_shape = CPUParticles2D.EMISSION_SHAPE_RECTANGLE
 		motes.emission_rect_extents = Vector2(360, 640)
-		motes.amount = 12
+		motes.amount = 4
 		motes.lifetime = 7.5
 		motes.gravity = Vector2(0, -7)
 		motes.initial_velocity_min = 2.0
@@ -396,7 +396,7 @@ func _build_layout() -> void:
 	# =========================================================================
 	var hud_zone := VBoxContainer.new()
 	hud_zone.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	hud_zone.size_flags_stretch_ratio = 0.13
+	hud_zone.size_flags_stretch_ratio = 0.19
 	hud_zone.alignment = BoxContainer.ALIGNMENT_CENTER
 	hud_zone.add_theme_constant_override("separation", 4)
 
@@ -465,11 +465,11 @@ func _build_layout() -> void:
 	_record_banner.add_child(rb_hb)
 	_record_banner.visible = false
 	_goal_pill.add_child(_record_banner)
-	top_bar.add_child(_goal_pill)
+	hud_zone.add_child(_goal_pill)
 
 	# Sağ üst: Sakin, yumuşak Ayarlar (Dişli SVG) butonu
-	var settings_btn := ThemeManager.make_button("", 22, "stone", 24, "settings")
-	settings_btn.custom_minimum_size = Vector2(52, 50)
+	var settings_btn := ThemeManager.make_button("", 22, "stone", 24, "pause")
+	settings_btn.custom_minimum_size = Vector2(96, 96)
 	settings_btn.modulate.a = 0.86
 	settings_btn.pressed.connect(toggle_pause)
 	top_bar.add_child(settings_btn)
@@ -487,20 +487,31 @@ func _build_layout() -> void:
 	_score_val_lbl.add_theme_constant_override("shadow_offset_y", 3)
 	_score_val_lbl.add_theme_constant_override("outline_size", 0)
 	score_holder.add_child(_score_val_lbl)
-	hud_zone.add_child(score_holder)
+	score_holder.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top_bar.add_child(score_holder)
+	top_bar.move_child(score_holder, 1)
+	best_panel.custom_minimum_size.x = 96
+	best_panel.resized.connect(func() -> void:
+		settings_btn.custom_minimum_size.x = best_panel.size.x
+	)
+	_goal_pill.visible = false
 	_score_holder = score_holder
 
 	# Hedef satırı (Macera/Günlük): eskiden üst çubukta 17 punto açık yeşil yazıydı, telefonda okunmuyordu.
-	_goal_info_lbl = ThemeManager.make_label("", 26, "text_main", true)
+	_goal_info_lbl = ThemeManager.make_label("", 21, "text_main", true)
 	_goal_info_lbl.visible = false
 	# Uzun hedef satırı (satır + mücevher + yıldız) ekranı genişletmesin: sarılır.
 	_goal_info_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_goal_info_lbl.custom_minimum_size = Vector2(0, 0)
-	hud_zone.add_child(_goal_info_lbl)
+	var objectives := HBoxContainer.new()
+	objectives.add_theme_constant_override("separation", 16)
+	hud_zone.add_child(objectives)
+	_goal_info_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	objectives.add_child(_goal_info_lbl)
 	# Kalan hamle ayrı, iri satırda (hedef satırına sıkıştırılmaz).
-	_moves_lbl = ThemeManager.make_title("", 30, "gold_light", true)
+	_moves_lbl = ThemeManager.make_title("", 22, "text_main", true)
 	_moves_lbl.visible = false
-	hud_zone.add_child(_moves_lbl)
+	objectives.add_child(_moves_lbl)
 
 	# Hedef ilerleme çubuğu (Grup 14: 6 -> 8 px, telefonda daha okunur)
 	_progress_bar_canvas = Control.new()
@@ -520,7 +531,7 @@ func _build_layout() -> void:
 	# Grup 14: satır gizlenmez, saydamlaşır: yeri hep ayrılı kalır, kombo/fever gelince tahta kaymaz
 	_combo_grace_row.modulate.a = 0.0
 
-	_combo_hud_label = ThemeManager.make_title("", 16, "gold_light", false)
+	_combo_hud_label = ThemeManager.make_title("", 20, "text_main", false)
 	_combo_grace_row.add_child(_combo_hud_label)
 
 	_combo_grace_bar = ProgressBar.new()
@@ -547,8 +558,8 @@ func _build_layout() -> void:
 	_fever_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_fever_row.size_flags_stretch_ratio = 1.0
 	_fever_row.add_theme_constant_override("separation", 6)
-	_fever_row.modulate.a = 0.0
-	_fever_lbl = ThemeManager.make_label("FEVER", 14, Color("#F59E0B"))
+	_fever_row.hide()
+	_fever_lbl = ThemeManager.make_label("FEVER", 18, "text_main")
 	_fever_row.add_child(_fever_lbl)
 	_fever_bar = ProgressBar.new()
 	_fever_bar.min_value = 0.0
@@ -568,7 +579,7 @@ func _build_layout() -> void:
 	_fever_bar.add_theme_stylebox_override("fill", f_fill)
 	_fever_row.add_child(_fever_bar)
 	combo_fever_strip.add_child(_fever_row)
-	hud_zone.add_child(combo_fever_strip)
+	combo_fever_strip.custom_minimum_size.y = 32
 
 	root_vbox.add_child(hud_zone)
 
@@ -612,12 +623,13 @@ func _build_layout() -> void:
 	grid_board = GridBoard.new()
 	grid_board.name = "GridBoard"
 	grid_board.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	grid_board.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	grid_board.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	grid_board.size_flags_stretch_ratio = 0.61
-	grid_board.custom_minimum_size = Vector2(0, 400)
+	grid_board.custom_minimum_size = Vector2(0, 684)
 	grid_board.booster_executed.connect(_on_board_booster_executed)
 	grid_board.combo_changed.connect(_on_combo_changed)
 	grid_board.fever_changed.connect(_on_fever_changed)
+	root_vbox.add_child(combo_fever_strip)
 	root_vbox.add_child(grid_board)
 
 	# =========================================================================
@@ -651,14 +663,15 @@ func _build_layout() -> void:
 		var qb_col := VBoxContainer.new()
 		qb_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		qb_col.add_theme_constant_override("separation", 2)
-		var qbtn := ThemeManager.make_button("x0", 16, "stone", 18, str(qb[1]))
+		var qbtn := ThemeManager.make_button("x0", 23, "stone", 18, str(qb[1]))
+		qbtn.add_theme_constant_override("icon_max_width", 52)
 		qbtn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		qbtn.custom_minimum_size = Vector2(0, 44)
+		qbtn.custom_minimum_size = Vector2(96, maxf(96, ThemeManager.hit_min_units()))
 		qbtn.pressed.connect(func() -> void: _on_booster_pressed(qb_id))
 		_quick_booster_btns[qb_id] = qbtn
 		qb_col.add_child(qbtn)
-		var qlbl := ThemeManager.make_label(str(qb[2]), 11, "text_dim", true)
-		qlbl.modulate.a = 0.65
+		var qlbl := ThemeManager.make_label(str(qb[2]), 17, "text_main", true)
+		qlbl.modulate.a = 1.0
 		qlbl.clip_text = true
 		qb_col.add_child(qlbl)
 		quick_boost_hb.add_child(qb_col)
@@ -667,21 +680,6 @@ func _build_layout() -> void:
 	root_vbox.add_child(tray_zone)
 
 	# =========================================================================
-	# 4) SAKİN NO ADS ÇUBUĞU (NO ADS/VIP alındığında tamamen gizlenir ve yer kaplamaz)
-	# =========================================================================
-	var ad_zone := CenterContainer.new()
-	ad_zone.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	ad_zone.custom_minimum_size = Vector2(0, 40)
-	ad_zone.visible = not GameState.no_ads
-	_ad_zone = ad_zone
-
-	_ad_banner_btn = ThemeManager.make_button("REKLAM  ·  NO ADS", 14, "stone", 14, "noads")
-	_ad_banner_btn.custom_minimum_size = Vector2(260, 38)
-	_ad_banner_btn.modulate.a = 0.68
-	_ad_banner_btn.visible = not GameState.no_ads
-	_ad_banner_btn.pressed.connect(_open_shop_overlay)
-	ad_zone.add_child(_ad_banner_btn)
-	root_vbox.add_child(ad_zone)
 
 	# Yüzen durum bildirimi (yer kaplamayan üst katman — tahtayı itmez)
 	_status_label = ThemeManager.make_label("", 22, Color("#34D399"), true)
@@ -754,6 +752,11 @@ func _build_layout() -> void:
 
 
 func _start_configured_level(clear_save: bool = true) -> void:
+	var prefs := ConfigFile.new()
+	prefs.load(ThemeManager.SETTINGS_PATH)
+	prefs.set_value("play", "mode", int(GameState.active_mode))
+	prefs.set_value("play", "stage", GameState.selected_stage)
+	prefs.save(ThemeManager.SETTINGS_PATH)
 	if clear_save:
 		BoardSaveManager.clear_saved_run(int(GameState.active_mode), GameState.selected_stage)
 	AnalyticsManager.log_event("game_started", {"mode": int(GameState.active_mode), "stage": GameState.selected_stage, "resumed": not clear_save})
@@ -1071,7 +1074,7 @@ func _layout_floating_labels() -> void:
 	_combo_label.size = Vector2(max_w, combo_h)
 
 
-func show_combo_popup(msg: String, col: Color = Color("#FDE68A")) -> void:
+func show_combo_popup(msg: String, col: Color = Color("#FDE68A"), base_size: int = 34) -> void:
 	if _combo_label == null:
 		return
 	var txt: String = ThemeManager.localize(msg)
@@ -1079,7 +1082,7 @@ func show_combo_popup(msg: String, col: Color = Color("#FDE68A")) -> void:
 	# Gerçek piksel genişliği ölçerek 10 dilde sıfır taşma (auto-fit)
 	var avail_w: float = maxf(200.0, _combo_label.size.x - 16.0)
 	var fnt: Font = ThemeManager.font_display if ThemeManager.font_display != null else ThemeDB.fallback_font
-	var fsz: int = 34
+	var fsz: int = base_size
 	if fnt != null:
 		while fsz > 18 and fnt.get_string_size(txt, HORIZONTAL_ALIGNMENT_CENTER, -1, fsz).x > avail_w:
 			fsz -= 2
@@ -1099,9 +1102,9 @@ func show_combo_popup(msg: String, col: Color = Color("#FDE68A")) -> void:
 		_combo_tween.tween_property(_combo_label, "modulate:a", 0.0, 0.25)
 		return
 	_combo_label.scale = Vector2(0.50, 0.50)
-	var is_big_popup: bool = msg.find("×") != -1 or msg.find("x") != -1 or msg.find("★") != -1
-	if is_big_popup:
-		var c_pos: Vector2 = _combo_label.global_position + _combo_label.size * 0.5
+	var is_big_popup: bool = base_size > 34 or msg.find("×") != -1 or msg.find("x") != -1 or msg.find("★") != -1
+	if is_big_popup and base_size == 34:
+		var c_pos: Vector2 = _combo_label.get_global_rect().get_center()
 		JuicyEffectsManager.spawn_starburst(c_pos, col)
 	_combo_tilt_sign = -_combo_tilt_sign
 	_combo_label.rotation_degrees = _combo_tilt_sign * (4.0 if is_big_popup else 2.0)
@@ -1159,12 +1162,15 @@ func _display_status(txt: String, col: Color) -> void:
 func _on_combo_changed(combo_streak: int, remaining_grace: int, max_grace: int) -> void:
 	if _combo_grace_row == null:
 		return
-	if combo_streak <= 0:
+	_combo_grace_row.visible = combo_streak >= 2
+	if combo_streak < 2:
 		_combo_grace_row.modulate.a = 0.0
 		return
 	_combo_grace_row.modulate.a = 1.0
+	_combo_hud_label.text = ThemeManager.localize("KOMBO") + " x%d" % combo_streak
+	_combo_grace_bar.modulate = Color.WHITE
 	if grid_board != null and grid_board.combo_paused:
-		_combo_hud_label.text = ThemeManager.localize("KOMBO x%d · KURTAR!") % combo_streak
+		_combo_grace_bar.modulate = Color("#FF8888")
 		_combo_grace_bar.max_value = 1.0
 		_combo_grace_bar.value = 1.0
 		if not _combo_pause_announced:
@@ -1172,8 +1178,6 @@ func _on_combo_changed(combo_streak: int, remaining_grace: int, max_grace: int) 
 			show_combo_popup(ThemeManager.localize("KOMBO DURAKLADI!"), Color("#F97316"))
 	else:
 		_combo_pause_announced = false
-		var safe: bool = grid_board != null and grid_board.round_had_clear
-		_combo_hud_label.text = (ThemeManager.localize("KOMBO x%d ✓") % combo_streak) if safe else (ThemeManager.localize("KOMBO x%d · %d") % [combo_streak, remaining_grace])
 		_combo_grace_bar.max_value = float(maxi(1, max_grace))
 		_combo_grace_bar.value = float(remaining_grace)
 
@@ -1202,10 +1206,6 @@ func toggle_haptics() -> void:
 # --- EKONOMİ & GÜÇLENDİRİCİLER ---
 
 func _sync_economy_ui() -> void:
-	if _ad_banner_btn != null:
-		_ad_banner_btn.visible = not GameState.no_ads
-	if _ad_zone != null:
-		_ad_zone.visible = not GameState.no_ads
 	_update_booster_buttons()
 
 
@@ -1552,7 +1552,8 @@ func _update_record_banner() -> void:
 		return
 	_record_banner.visible = _record_zone_active
 	if _title_lbl != null:
-		_title_lbl.visible = not _record_zone_active
+		_goal_pill.visible = _record_zone_active
+		_title_lbl.visible = false
 	if not _record_zone_active:
 		return
 	var left: int = _run_initial_best - current_score
@@ -1639,7 +1640,6 @@ func _on_piece_placed(summary: Dictionary) -> void:
 		if lines_c >= 3:
 			JuicyEffectsManager.play_record_confetti()
 
-		var combo_suffix: String = (" · x%d" % streak_c) if streak_c >= 3 else ""
 		if bool(summary.get("combo_rescued", false)):
 			show_combo_popup(ThemeManager.localize("KOMBO KURTARILDI! x%d") % streak_c, Color("#34D399"))
 			JuicyEffectsManager.shake(6.0, 0.18)
@@ -1649,19 +1649,9 @@ func _on_piece_placed(summary: Dictionary) -> void:
 			if not _fever_tip_shown and _tut_step < 0:
 				_fever_tip_shown = true
 				show_status("ATEŞ MODU! 5 hamle ×2 puan + ekstra taş patlar!", Color("#F97316"))
-		elif lines_c >= 4:
-			show_combo_popup(ThemeManager.localize("İNANILMAZ!  %d×") % lines_c + combo_suffix, Color("#FDE047"))
-		elif lines_c == 3:
-			show_combo_popup(ThemeManager.localize("MUHTEŞEM!  3×") + combo_suffix, Color("#FB923C"))
-		elif lines_c == 2:
-			show_combo_popup(ThemeManager.localize("HARİKA!  2×") + combo_suffix, Color("#FACC15"))
-		elif streak_c >= 3:
-			var hype_idx: int = clampi(streak_c - 3, 0, HYPE_WORDS.size() - 1)
-			show_combo_popup("%s  COMBO x%d!" % [str(HYPE_WORDS[hype_idx]), streak_c], Color("#FDE68A"))
-		elif streak_c == 2:
-			show_combo_popup("COMBO x2!", Color("#6EE7B7"))
-		else:
-			show_combo_popup("GÜZEL!", Color("#FDE68A"))
+		elif not is_all_clear:
+			var tier := clampi(maxi(lines_c - 1, streak_c - 2), 0, HYPE_WORDS.size() - 1)
+			show_combo_popup(HYPE_WORDS[tier], Color("#FFE182"), 34 + tier * 6)
 
 		if streak_c == 3 and not _combo_tip_shown and _tut_step < 0:
 			_combo_tip_shown = true
@@ -1897,7 +1887,7 @@ func _refresh_hud(_last_combo: float = 1.0, _last_streak_mult: float = 1.0) -> v
 			var hint: String = _star_moves_hint()
 			if hint != "":
 				parts.append(hint)
-			_goal_info_lbl.text = "   ·   ".join(parts)
+			_goal_info_lbl.text = " · ".join(parts)
 			_goal_info_lbl.visible = true
 			_progress_bar_canvas.visible = true
 
@@ -1907,7 +1897,7 @@ func _refresh_hud(_last_combo: float = 1.0, _last_streak_mult: float = 1.0) -> v
 		if _moves_lbl.visible:
 			var left_n: int = maxi(0, lim - moves_used)
 			_moves_lbl.text = ThemeManager.localize("Kalan hamle %d") % left_n
-			_moves_lbl.add_theme_color_override("font_color", Color("#EF4444") if left_n <= 5 else Color("#FBBF24"))
+			_moves_lbl.add_theme_color_override("font_color", (Color("#AA1827") if ThemeManager.is_light_theme() else Color("#FF9292")) if left_n <= 5 else ThemeManager.get_color("text_main"))
 	_progress_bar_canvas.queue_redraw()
 
 
@@ -2886,14 +2876,14 @@ func _show_all_clear_dopamine_banner(score_bonus: int, gold_bonus: int) -> void:
 func _on_fever_changed(charge: float, moves_left: int) -> void:
 	if _fever_row == null:
 		return
-	_fever_row.modulate.a = 1.0 if (charge > 0.01 or moves_left > 0) else 0.0
+	_fever_row.visible = charge > 0.01 or moves_left > 0
 	_fever_bar.value = clampf(charge, 0.0, 1.0)
 	if moves_left > 0:
 		_fever_lbl.text = "★ FEVER x2 (%d)" % moves_left
-		_fever_lbl.add_theme_color_override("font_color", Color("#F97316"))
+		_fever_lbl.add_theme_color_override("font_color", Color("#A63C07") if ThemeManager.is_light_theme() else Color("#FFAF63"))
 	else:
 		_fever_lbl.text = "FEVER %d%%" % int(round(charge * 100.0))
-		_fever_lbl.add_theme_color_override("font_color", ThemeManager.get_color("gold_light"))
+		_fever_lbl.add_theme_color_override("font_color", ThemeManager.get_color("text_main"))
 
 
 func _bounce_score_pill() -> void:

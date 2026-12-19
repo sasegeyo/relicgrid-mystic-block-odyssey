@@ -8,8 +8,8 @@ const UmpConsentBackend := preload("res://scripts/platform/UmpConsentBackend.gd"
 
 signal consent_changed(granted: bool)
 
-const TestMode := preload("res://scripts/TestMode.gd")
-var ANALYTICS_PATH: String = TestMode.p("user://analytics.json")
+const SavePaths := preload("res://scripts/SavePaths.gd")
+var ANALYTICS_PATH: String = SavePaths.p("user://analytics.json")
 const MAX_RECENT_RUNS: int = 50
 # İleride kendi sunucunuza/Supabase'e göndermek isterseniz HTTPS uç noktasını buraya yazabilirsiniz:
 const TELEMETRY_ENDPOINT: String = ""
@@ -88,6 +88,10 @@ var _pending_events: Array = []
 
 
 func _ready() -> void:
+	if OS.is_debug_build() and ResourceLoader.exists("res://autoload/PerfProbe.gd"):
+		var probe: Node = load("res://autoload/PerfProbe.gd").new()
+		probe.name = "PerfProbe"
+		get_tree().root.add_child.call_deferred(probe)
 	_session_start_msec = Time.get_ticks_msec()
 	if Engine.has_singleton("FirebaseAnalytics"):
 		_firebase = Engine.get_singleton("FirebaseAnalytics")

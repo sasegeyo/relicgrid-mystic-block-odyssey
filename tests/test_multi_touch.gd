@@ -1,5 +1,5 @@
 extends SceneTree
-## Multi-touch (parmak indeksi kilidi + sürüklerken ikinci parmakla döndürme) testleri.
+## Multi-touch (parmak indeksi kilidi + sürüklerken yanlışlıkla döndürmeyi engelleme) testleri.
 ## Çalıştırma: Godot_v4.7.2-stable_win64_console.exe --headless --path . -s res://tests/test_multi_touch.gd
 
 var _failures: Array[String] = []
@@ -82,12 +82,10 @@ func _run() -> void:
 	tray._input(_make_drag(1, Vector2(650, 100)))
 	_assert(tray._drag_pointer_global.is_equal_approx(p0_move), "Parmak 1 sürüklemesi aktif parçayı zıplatmadı")
 
-	# 4. Parmak 1 ile dokunma -> asimetrik parça 90° dönmeli (3x1 -> 1x3) ve 1 rotate harcanmalı
 	tray._input(_make_touch(1, true, Vector2(600, 400)))
-	_assert(int(tray.slots[0]["width"]) == 1 and int(tray.slots[0]["height"]) == 3, "İkinci parmak dokunuşu sürüklenen parçayı 90° döndürdü")
-	_assert(rotated_count[0] == 1, "piece_rotated sinyali 1 kez yayıldı")
-	_assert(gs.get_booster_count("rotate") == 1, "1 adet Döndür güçlendiricisi harcandı")
-	_assert(tray._dragging_slot == 0, "Döndürme sonrası sürükleme kesilmedi")
+	_assert(int(tray.slots[0]["width"]) == 3, "İkinci parmak parçayı döndürmedi")
+	_assert(rotated_count[0] == 0, "Normal sürüklemede döndürme sinyali yok")
+	_assert(gs.get_booster_count("rotate") == 2, "Stok korundu")
 
 	# 5. Parmak 1 kalkışı -> sürükleme erken bitmemeli!
 	tray._input(_make_touch(1, false, Vector2(600, 400)))
@@ -96,22 +94,20 @@ func _run() -> void:
 	# 6. Döndür güçlendiricisi 0 iken ikinci parmak dokunuşu -> döndürmemeli (ekonomi korunur)
 	gs.boosters["rotate"] = 0
 	tray._input(_make_touch(1, true, Vector2(600, 400)))
-	_assert(int(tray.slots[0]["width"]) == 1 and int(tray.slots[0]["height"]) == 3, "Döndür güçlendiricisi 0 iken parça dönmedi")
-	_assert(rotated_count[0] == 1, "Güçlendirici yokken piece_rotated yayılmadı")
+	_assert(int(tray.slots[0]["width"]) == 3 and int(tray.slots[0]["height"]) == 1, "Döndür güçlendiricisi 0 iken parça dönmedi")
+	_assert(rotated_count[0] == 0, "Güçlendirici yokken piece_rotated yayılmadı")
 
 	# 7. Parmak 0 kalkışı -> sürükleme bitmeli
 	tray._input(_make_touch(0, false, p0_move))
 	_assert(tray._dragging_slot == -1 and tray._drag_touch_index == -1, "Parmak 0 kalkınca sürükleme tamamlandı ve kilit sıfırlandı")
 
-	# 8. Simetrik parça (slot 1: 2x2 kare) sürüklenirken ikinci parmak dokunuşu -> reddedilmeli, booster harcanmamalı
 	gs.boosters["rotate"] = 2
-	var slot1_local: Vector2 = tray._get_slot_rect(1).get_center()
-	tray._gui_input(_make_touch(0, true, slot1_local))
-	_assert(tray._dragging_slot == 1, "Simetrik parça (slot 1) sürükleme başladı")
-	tray._input(_make_touch(1, true, Vector2(500, 400)))
-	_assert(sym_rejected[0] == 1, "Simetrik parçada symmetric_rotate_rejected yayıldı")
-	_assert(gs.get_booster_count("rotate") == 2, "Simetrik parçada Döndür güçlendiricisi harcanmadı")
-	tray._input(_make_touch(0, false, slot1_local))
+	tray.set_rotate_targeting(true)
+	tray._gui_input(_make_touch(0, true, tray._get_slot_rect(1).get_center()))
+	_assert(sym_rejected[0] == 1 and gs.get_booster_count("rotate") == 2, "Simetrik parça stok harcamadı")
+	tray._gui_input(_make_touch(0, true, slot0_local))
+	_assert(rotated_count[0] == 1 and tray.slots[0]["width"] == 1, "Etkin Döndür parçayı bir kez çevirdi")
+	_assert(not tray.rotate_mode_active and gs.get_booster_count("rotate") == 1, "Tek kullanım sonrası hedefleme kapandı")
 
 	tray.queue_free()
 

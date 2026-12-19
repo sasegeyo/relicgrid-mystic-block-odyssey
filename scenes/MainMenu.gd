@@ -1,6 +1,6 @@
 extends Control
 ## Ana Menü: Tok ve sade arayüz, Pazar & Altın barı, 7 günlük rün şeridi
-## ve 2'li Sonsuz Mod (Normal / Özel) seçim penceresi.
+## ve son oynanan moda hızlı erişim.
 
 const DAY_LETTERS: Array = ["P", "S", "Ç", "P", "C", "C", "P"]
 const DAY_LETTERS_EN: Array = ["M", "T", "W", "T", "F", "S", "S"] # Türkçe dışındaki dillerde haftanın günleri
@@ -20,7 +20,8 @@ var _dust_particles: CPUParticles2D = null
 var _backdrop_canvas: Control
 var _endless_orb: Control
 var _mosaic_strip: Control
-var _endless_modal: ColorRect
+var _selected_mode: int = -1
+var _selected_stage: int = 1
 var _exit_modal: ColorRect
 var _active_overlay: Control = null
 
@@ -39,10 +40,17 @@ const NoticeModalScript := preload("res://scripts/NoticeModal.gd")
 
 
 func _ready() -> void:
-	# 0 Saniye Başlangıç: KVKK + Tema seçildiyse ve ilk oyunsa doğrudan tahtaya girer.
-	if AnalyticsManager.has_consent_decision and ThemeManager.has_chosen_appearance and not GameState.first_launch_done and DisplayServer.get_name() != "headless":
-		_start_first_session()
-		return
+	var cfg := ConfigFile.new()
+	cfg.load(ThemeManager.SETTINGS_PATH)
+	if not AnalyticsManager.has_consent_decision or not cfg.get_value("play", "menu_seen", GameState.first_launch_done):
+		Engine.set_meta("first_menu_session", true)
+		cfg.set_value("play", "menu_seen", true)
+		cfg.save(ThemeManager.SETTINGS_PATH)
+	var saved := BoardSaveManager.get_latest_run()
+	_selected_mode = int(cfg.get_value("play", "mode", saved.get("mode", GameState.PlayMode.MODE_NORMAL_ENDLESS)))
+	if not GameState.PlayMode.values().has(_selected_mode):
+		_selected_mode = GameState.PlayMode.MODE_NORMAL_ENDLESS
+	_selected_stage = clampi(int(cfg.get_value("play", "stage", saved.get("stage", 1))), 1, GameState.unlocked_stage)
 
 	_backdrop_canvas = $BackdropCanvas
 	_backdrop_canvas.draw.connect(_draw_mystic_backdrop)
@@ -51,7 +59,7 @@ func _ready() -> void:
 	dust.position = Vector2(360, 640)
 	dust.emission_shape = CPUParticles2D.EMISSION_SHAPE_RECTANGLE
 	dust.emission_rect_extents = Vector2(360, 640)
-	dust.amount = 24
+	dust.amount = 6
 	dust.lifetime = 4.5
 	dust.gravity = Vector2(0, -14)
 	dust.initial_velocity_min = 4.0
@@ -71,7 +79,9 @@ func _ready() -> void:
 	_rebuild_menu()
 	if not AnalyticsManager.has_consent_decision and DisplayServer.get_name() != "headless":
 		_open_kvkk_consent_popup.call_deferred()
-	elif GameState.first_launch_done and not ThemeManager.has_chosen_appearance and DisplayServer.get_name() != "headless":
+	elif Engine.has_meta("first_menu_session"):
+		return
+	elif not ThemeManager.has_chosen_appearance and DisplayServer.get_name() != "headless":
 		_open_theme_picker_popup.call_deferred()
 	elif GameState.can_claim_daily_login() and modal_budget_left():
 		_open_daily_login_popup.call_deferred()
@@ -92,18 +102,6 @@ static func note_modal_deferred(modal_name: String) -> void:
 	AnalyticsManager.log_event("menu_modal_deferred", {"name": modal_name})
 
 
-## İlk oturum: oyuncu rehberli Macera 1'e girer (adım adım el ile gösterim, ardından "MACERA 2").
-## Eskiden doğrudan Sonsuz moda giriyordu: hedef ve rehber yoktu, ilk dakikada ne yapacağı belli değildi.
-## Sonsuz modun kendi el rehberi, oyuncu Sonsuz'u ilk açtığında yine gösterilir.
-func _start_first_session() -> void:
-	# first_launch_done oyuncu ilk bölüme (GameScene) GİRDİKTEN sonra kaydedilir.
-	GameState.active_mode = GameState.PlayMode.CAMPAIGN
-	GameState.selected_stage = 1
-	GameState.campaign_page = 0
-	AnalyticsManager.log_event("first_launch_instant_play", {"mode": "campaign_1"})
-	get_tree().change_scene_to_file.call_deferred("res://scenes/GameScene.tscn")
-
-
 func _open_kvkk_consent_popup() -> void:
 	if _active_overlay != null and is_instance_valid(_active_overlay):
 		return
@@ -111,13 +109,7 @@ func _open_kvkk_consent_popup() -> void:
 	_active_overlay = kv
 	kv.decided.connect(func(_granted: bool) -> void:
 		_active_overlay = null
-		# İlk açılışta çift modal duvarını önle: doğrudan oyuna gir, tema seçiciyi ilk dönüşe bırak
-		if not GameState.first_launch_done:
-			_start_first_session()
-		elif not ThemeManager.has_chosen_appearance:
-			_open_theme_picker_popup.call_deferred()
-		else:
-			_continue_post_onboarding_flow()
+		_rebuild_menu.call_deferred()
 	)
 	add_child(kv)
 
@@ -129,10 +121,7 @@ func _open_theme_picker_popup() -> void:
 	_active_overlay = tp
 	tp.chosen.connect(func(_mode: String) -> void:
 		_active_overlay = null
-		if not GameState.first_launch_done:
-			_start_first_session()
-		else:
-			_continue_post_onboarding_flow()
+		_continue_post_onboarding_flow()
 	)
 	add_child(tp)
 
@@ -187,10 +176,6 @@ func _notification(what: int) -> void:
 			else:
 				_rebuild_menu.call_deferred()
 			return
-		if _endless_modal != null and is_instance_valid(_endless_modal) and _endless_modal.visible:
-			AudioManager.play_ui_click()
-			_endless_modal.visible = false
-			return
 		if _exit_modal != null and is_instance_valid(_exit_modal):
 			AudioManager.play_ui_click()
 			_exit_modal.visible = not _exit_modal.visible
@@ -200,13 +185,12 @@ func _process(delta: float) -> void:
 	if _dust_particles != null and is_instance_valid(_dust_particles):
 		var want_dust: bool = not ThemeManager.reduced_motion
 		if _dust_particles.emitting != want_dust:
+			_backdrop_canvas.queue_redraw()
 			_dust_particles.emitting = want_dust
 			_dust_particles.visible = want_dust
 	if ThemeManager.reduced_motion:
 		return
 	if _active_overlay != null and is_instance_valid(_active_overlay) and _active_overlay.visible:
-		return
-	if _endless_modal != null and is_instance_valid(_endless_modal) and _endless_modal.visible:
 		return
 	if _exit_modal != null and is_instance_valid(_exit_modal) and _exit_modal.visible:
 		return
@@ -241,9 +225,6 @@ func _rebuild_menu() -> void:
 	_apply_tall_screen_balance()
 	for ch in main_vbox.get_children():
 		ch.queue_free()
-	if _endless_modal != null and is_instance_valid(_endless_modal):
-		_endless_modal.queue_free()
-		_endless_modal = null
 	if _exit_modal != null and is_instance_valid(_exit_modal):
 		_exit_modal.queue_free()
 		_exit_modal = null
@@ -371,45 +352,36 @@ func _rebuild_menu() -> void:
 	var action_vb := VBoxContainer.new()
 	action_vb.add_theme_constant_override("separation", 14)
 
-	var saved: Dictionary = BoardSaveManager.get_latest_run()
-	var saved_endless_mode: int = -1
-	var saved_endless_score: int = 0
-	if not saved.is_empty():
-		var sm: int = int(saved.get("mode", -1))
-		if sm == int(GameState.PlayMode.MODE_NORMAL_ENDLESS) or sm == int(GameState.PlayMode.MODE_SPECIAL_ENDLESS):
-			saved_endless_mode = sm
-			saved_endless_score = int(saved.get("score", 0))
-
-	var endless_btn_txt: String = ThemeManager.t("endless")
-	if saved_endless_mode != -1 and saved_endless_score > 0:
-		endless_btn_txt = "%s  ·  %d" % [ThemeManager.t("endless"), saved_endless_score]
-
-	var endless_row := HBoxContainer.new()
-	endless_row.add_theme_constant_override("separation", 10)
-	var btn_endless := ThemeManager.make_button(endless_btn_txt, 36, "danger", 30, "play")
-	btn_endless.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	btn_endless.custom_minimum_size = Vector2(0, 112)
-	btn_endless.pressed.connect(func() -> void:
+	var play := ThemeManager.make_button("OYNA", 42, "danger", 32, "play")
+	play.custom_minimum_size = Vector2(0, 116)
+	play.pressed.connect(func() -> void:
 		AudioManager.play_pickup()
-		if saved_endless_mode != -1:
-			# Oyuncu ara verdiyse Sonsuz Modda kaldığı yerden anında devam eder
-			GameState.active_mode = saved_endless_mode as GameState.PlayMode
-			ThemeManager.change_scene_smooth("res://scenes/GameScene.tscn")
-		else:
-			_endless_modal.visible = true
+		GameState.active_mode = _selected_mode as GameState.PlayMode
+		if _selected_mode == GameState.PlayMode.CAMPAIGN:
+			GameState.selected_stage = _selected_stage
+			GameState.campaign_page = int((_selected_stage - 1) / 20)
+		ThemeManager.change_scene_smooth("res://scenes/GameScene.tscn")
 	)
-	endless_row.add_child(btn_endless)
-
-	# Kayıtlı oyun varken de Normal/Özel Sonsuz seçimine erişim sağlayan kompakt mod butonu
-	if saved_endless_mode != -1:
-		var btn_switch := ThemeManager.make_button("MOD", 18, "purple", 26, "refresh")
-		btn_switch.custom_minimum_size = Vector2(114, 112)
-		btn_switch.pressed.connect(func() -> void:
-			AudioManager.play_ui_click()
-			_endless_modal.visible = true
-		)
-		endless_row.add_child(btn_switch)
-	action_vb.add_child(endless_row)
+	action_vb.add_child(play)
+	var modes := HBoxContainer.new()
+	modes.alignment = BoxContainer.ALIGNMENT_CENTER
+	modes.add_theme_constant_override("separation", 12)
+	action_vb.add_child(modes)
+	var options := {GameState.PlayMode.MODE_NORMAL_ENDLESS: "NORMAL", GameState.PlayMode.MODE_SPECIAL_ENDLESS: "ÖZEL"}
+	for mode in options:
+		var selected: bool = mode == _selected_mode
+		var chip := ThemeManager.make_button(options[mode], 21, "purple" if selected else "stone", 30, "check" if selected else "infinity")
+		chip.custom_minimum_size = Vector2(232, 68)
+		chip.pressed.connect(_select_mode.bind(mode))
+		modes.add_child(chip)
+	if _selected_mode == GameState.PlayMode.CAMPAIGN:
+		play.text += " · " + ThemeManager.localize("Macera %d") % _selected_stage
+	elif _selected_mode == GameState.PlayMode.DAILY_MOSAIC:
+		play.text += " · " + ThemeManager.t("daily")
+	else:
+		var score := int(BoardSaveManager.load_run(_selected_mode).get("score", 0))
+		if score > 0:
+			play.text += " · %d" % score
 
 	# 2'li temiz yan modlar: MACERA + GÜNLÜK
 	var sub_grid := GridContainer.new()
@@ -528,7 +500,6 @@ func _rebuild_menu() -> void:
 		)
 		main_vbox.add_child(ad_bar)
 
-	_build_endless_selector_modal()
 	_build_exit_confirm_modal()
 
 
@@ -602,73 +573,10 @@ func _make_flat_card() -> PanelContainer:
 	return p
 
 
-func _build_endless_selector_modal() -> void:
-	_endless_modal = ColorRect.new()
-	_endless_modal.color = Color(0.02, 0.05, 0.04, 0.88)
-	_endless_modal.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_endless_modal.z_index = 35
-	_endless_modal.visible = false
-
-	var center := CenterContainer.new()
-	center.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_endless_modal.add_child(center)
-
-	var dialog := ThemeManager.make_card_panel(true, 22, 20)
-	dialog.custom_minimum_size = Vector2(620, 0)
-
-	var vb := VBoxContainer.new()
-	vb.add_theme_constant_override("separation", 18)
-
-	var header := HBoxContainer.new()
-	var h_lbl := ThemeManager.make_title("SONSUZ MOD", 34, "gold_light", false)
-	h_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	header.add_child(h_lbl)
-
-	var close_btn := ThemeManager.make_button("", 20, "stone", 14, "close")
-	close_btn.custom_minimum_size = Vector2(50, 48)
-	close_btn.pressed.connect(func() -> void:
-		AudioManager.play_sfx("ui_click")
-		_endless_modal.visible = false
-	)
-	header.add_child(close_btn)
-	vb.add_child(header)
-
-	# 2'li Seçim Kartları (Normal Sonsuz vs Özel Sonsuz)
-	var cards_hb := HBoxContainer.new()
-	cards_hb.add_theme_constant_override("separation", 16)
-
-	cards_hb.add_child(_make_endless_mode_card(
-		"infinity",
-		"NORMAL",
-		"Klasik 8x8 tahta",
-		GameState.best_normal_endless,
-		"emerald",
-		func() -> void:
-			AudioManager.play_sfx("ui_click")
-			GameState.active_mode = GameState.PlayMode.MODE_NORMAL_ENDLESS
-			ThemeManager.change_scene_smooth("res://scenes/GameScene.tscn")
-	))
-
-	cards_hb.add_child(_make_endless_mode_card(
-		"star",
-		"ÖZEL",
-		"Değişen tahta · +%20 lig puanı",
-		GameState.best_special_endless,
-		"amber_solid",
-		func() -> void:
-			AudioManager.play_sfx("ui_click")
-			GameState.active_mode = GameState.PlayMode.MODE_SPECIAL_ENDLESS
-			ThemeManager.change_scene_smooth("res://scenes/GameScene.tscn")
-	))
-
-	vb.add_child(cards_hb)
-	dialog.add_child(vb)
-	center.add_child(dialog)
-	ThemeManager.bind_backdrop_close(center, dialog, func() -> void:
-		AudioManager.play_sfx("ui_click")
-		_endless_modal.visible = false
-	)
-	add_child(_endless_modal)
+func _select_mode(mode: int) -> void:
+	AudioManager.play_ui_click()
+	_selected_mode = mode
+	_rebuild_menu()
 
 
 func _build_exit_confirm_modal() -> void:
@@ -721,48 +629,12 @@ func _build_exit_confirm_modal() -> void:
 	add_child(_exit_modal)
 
 
-func _make_endless_mode_card(
-	icon_txt: String,
-	mode_title: String,
-	badge_txt: String,
-	best_val: int,
-	btn_variant: String,
-	on_play: Callable
-) -> PanelContainer:
-	var card := ThemeManager.make_card_panel(true, 16, 18)
-	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-
-	var vb := VBoxContainer.new()
-	vb.alignment = BoxContainer.ALIGNMENT_CENTER
-	vb.add_theme_constant_override("separation", 10)
-
-	var ic := ThemeManager.make_icon(icon_txt, 48, "gold_light")
-	ic.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	vb.add_child(ic)
-	vb.add_child(ThemeManager.make_label(mode_title, 26, "text_main", true))
-	vb.add_child(ThemeManager.make_label(badge_txt, 14, "text_dim", true))
-
-	var best_box := ThemeManager.make_card_panel(false, 10, 8)
-	var b_vb := VBoxContainer.new()
-	b_vb.add_theme_constant_override("separation", 2)
-	b_vb.add_child(ThemeManager.make_label("EN İYİ", 15, "text_dim", true))
-	b_vb.add_child(ThemeManager.make_label("%d" % best_val, 28, "gold_light", true))
-	best_box.add_child(b_vb)
-	vb.add_child(best_box)
-
-	var play_btn := ThemeManager.make_button("OYNA", 22, btn_variant, 14, "play")
-	play_btn.custom_minimum_size = Vector2(0, 56)
-	play_btn.pressed.connect(on_play)
-	vb.add_child(play_btn)
-
-	card.add_child(vb)
-	return card
-
-
 func _draw_mystic_backdrop() -> void:
 	var td: Dictionary = ThemeManager.get_theme_data()
 	var sz: Vector2 = _backdrop_canvas.size
 	_backdrop_canvas.draw_rect(Rect2(Vector2.ZERO, sz), td["bg_deep"], true)
+	if ThemeManager.reduced_motion:
+		return
 
 	if bool(td.get("clay", false)):
 		var dark: bool = not bool(td.get("is_light", true))
@@ -824,6 +696,8 @@ func _draw_weekly_mosaic_strip() -> void:
 # --- Menü açılışı: günlük bedava güçlendiriciler, açılan kalıcı ödüller, başlangıç paketi ---
 
 func _show_menu_extras() -> void:
+	if Engine.has_meta("first_menu_session"):
+		return
 	if _active_overlay != null and is_instance_valid(_active_overlay):
 		return
 	# Günlük hediye her gün ilk menü açılışında hesaba eklenir (gecikse bile kaybolmasın);

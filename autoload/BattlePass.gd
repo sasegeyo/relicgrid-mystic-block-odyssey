@@ -6,8 +6,8 @@ const SafeSave := preload("res://scripts/SafeSave.gd")
 
 signal pass_updated
 
-const TestMode := preload("res://scripts/TestMode.gd")
-var SAVE_PATH: String = TestMode.p("user://battle_pass.json")
+const SavePaths := preload("res://scripts/SavePaths.gd")
+var SAVE_PATH: String = SavePaths.p("user://battle_pass.json")
 const SEASON_LENGTH_DAYS: int = 28
 const SEASON_EPOCH_DAY: int = 20780 # 2026-11-23 -> Sezon 1 başlangıcı
 const TIER_COUNT: int = 50

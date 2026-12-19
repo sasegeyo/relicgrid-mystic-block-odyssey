@@ -6,8 +6,8 @@ const SafeSave := preload("res://scripts/SafeSave.gd")
 
 signal state_updated
 
-const TestMode := preload("res://scripts/TestMode.gd")
-var SAVE_PATH: String = TestMode.p("user://relicgrid_save.json")
+const SavePaths := preload("res://scripts/SavePaths.gd")
+var SAVE_PATH: String = SavePaths.p("user://relicgrid_save.json")
 const MAX_CAMPAIGN_STAGE: int = 200
 
 enum PlayMode {

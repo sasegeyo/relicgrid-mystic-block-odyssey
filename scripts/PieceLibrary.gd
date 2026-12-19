@@ -248,17 +248,27 @@ static func create_piece_instance(
 ## Pastel tema blok renkleri (aydınlık ve karanlık modda aynı)
 ## Grup 12b: daha doygun, birbirinden kolay ayrılan renkler (eskisi: #86D39A, #F6CB47, #B08DE6, #F08A97, #6FB1EC).
 const PASTEL_FILLS: Dictionary = {
-	"jade": Color("#5CCB7A"),
-	"amber": Color("#FFC233"),
-	"amethyst": Color("#A07CF0"),
-	"ruby": Color("#FF6B7D"),
-	"sapphire": Color("#4FA3F7"),
-	"coral": Color("#FF9248"),
+	"jade": Color("#22DF88"),
+	"amber": Color("#FFDA24"),
+	"amethyst": Color("#B88AFF"),
+	"ruby": Color("#FF527A"),
+	"sapphire": Color("#38B4FF"),
+	"coral": Color("#FF8730"),
 	"relic_stone": Color("#CDB79E")
 }
 
 
 static func get_palette(palette_id: String) -> Dictionary:
+	var palette := _theme_palette(palette_id)
+	var fill: Color = palette["fill"]
+	if fill.srgb_to_linear().get_luminance() < 0.19:
+		palette = palette.duplicate()
+		palette["fill"] = fill.lightened(0.32)
+		palette["highlight"] = fill.lightened(0.58)
+	return palette
+
+
+static func _theme_palette(palette_id: String) -> Dictionary:
 	var base: Dictionary = PALETTES[palette_id] if PALETTES.has(palette_id) else PALETTES["jade"]
 	var tid: String = ThemeManager.get_active_theme_id()
 	if tid == "pastel_light" or tid == "pastel_dark":
@@ -305,7 +315,7 @@ static func draw_relic_tile(
 	if rect.size.x <= 2.0 or rect.size.y <= 2.0:
 		return
 	var pal: Dictionary = get_palette(palette_id)
-	if bool(ThemeManager.get_theme_data().get("clay", false)) or override_style >= 0 or block_style != BLOCK_STYLE_FACETED:
+	if override_style >= 0 or block_style != BLOCK_STYLE_CLASSIC or ThemeManager.get_theme_data().get("clay", false):
 		_draw_clay_tile(canvas, rect, pal, palette_id, rune_id, alpha, gold_pulse, is_special_rune, override_style)
 		return
 	var c_fill: Color = pal["fill"]
@@ -530,10 +540,11 @@ static func _draw_faceted_tile(canvas: CanvasItem, rect: Rect2, pal: Dictionary,
 	var face := Rect2(itl, ibr - itl)
 	canvas.draw_rect(face, Color(c_fill.r, c_fill.g, c_fill.b, a), true)
 	# Ön yüzde üstten yumuşak cam/kristal parlama + üst-sol köşe parıltı noktası
-	canvas.draw_rect(Rect2(face.position, Vector2(face.size.x, face.size.y * 0.42)), Color(1, 1, 1, 0.16 * a), true)
+	canvas.draw_rect(Rect2(face.position, Vector2(face.size.x, face.size.y * 0.32)), Color(1, 1, 1, 0.16 * a), true)
 	if sz >= 20.0:
 		var glint_r: float = maxf(1.4, sz * 0.055)
 		canvas.draw_circle(itl + Vector2(glint_r * 1.35, glint_r * 1.25), glint_r, Color(1, 1, 1, 0.55 * a))
+	canvas.draw_rect(Rect2(ibl - Vector2(0, e * 0.48), Vector2(face.size.x, e * 0.48)), Color(0.09, 0.04, 0.17, 0.13 * a))
 	# İnce koyu dış çizgi: taşlar birbirinden ayrılsın
 	canvas.draw_rect(r, Color(c_sh.r * 0.7, c_sh.g * 0.7, c_sh.b * 0.7, 0.62 * a), false, 1.0)
 	if gold_pulse > 0.3 or is_special_rune:

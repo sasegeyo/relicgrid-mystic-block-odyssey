@@ -59,7 +59,7 @@ func _click(at: Vector2, move_to: Variant = null) -> void:
 	vp.push_input(up, true)
 
 
-## Bir sahnedeki küçük düğmeler: halka kenarına dokununca doğru düğme tetikleniyor mu;
+## Bir sahnedeki küçük düğmeler: hedef kenarına dokununca doğru düğme tetikleniyor mu;
 ## halka bölgeleri çakışıyor mu, başka düğmeye / tahtaya / tepsiye taşıyor mu.
 func _audit_scene(scene_path: String, tm) -> Dictionary:
 	var sc: Node = (load(scene_path) as PackedScene).instantiate()
@@ -90,6 +90,17 @@ func _audit_scene(scene_path: String, tm) -> Dictionary:
 		var bb: BaseButton = b
 		var r: Rect2 = bb.get_global_rect()
 		if r.size.y >= need and r.size.x >= need:
+			# Tam boyutlu hedefin kendi kenarını dene. Bu düğmelerde HitPad gerekmez.
+			var inside := Vector2(r.get_center().x, r.end.y - 5.0)
+			if scene_path.ends_with("GameScene.tscn") and vp_rect.has_point(inside) and _top_at(inside) == bb:
+				edge_tested += 1
+				_hits.clear()
+				_click(inside)
+				await _frames(1)
+				if int(_hits.get(bb.get_instance_id(), 0)) == 1 and _hits.size() == 1:
+					edge_ok += 1
+				else:
+					wrong.append(str(bb.name))
 			continue
 		small += 1
 		var pad: Control = bb.get_node_or_null("HitPad")
@@ -166,7 +177,7 @@ func _run() -> void:
 	gs.first_launch_done = true
 	gs.endless_tutorial_done = true
 
-	_assert(is_equal_approx(tm.hit_min_units(), 84.0), "Hedef: masaüstünde 48 dp ≈ 84 birim (412 dp referans telefon)")
+	_assert(is_equal_approx(tm.hit_min_units(), 96.0), "Hedef: masaüstünde 48 dp ≈ 96 birim (360 dp referans telefon)")
 
 	# Saf kurallar: yapay iki düğme
 	var holder := Control.new()
@@ -235,7 +246,7 @@ func _run() -> void:
 		_assert(int(res["no_pad"]) == 0, "%s: 48 dp altındaki %d düğmenin hepsinde halka var" % [nm, int(res["small"])])
 		_assert(int(res["overlap_bad"]) == 0, "%s: halkalar başka düğmenin alanına taşmıyor (%d örnek nokta)" % [nm, int(res["samples"])])
 		print("INFO: %s: başka bir kontrolün örttüğü halka kenarı: %d" % [nm, int(res["occluded"])])
-		_assert(int(res["edge_tested"]) >= 1 and (res["wrong"] as Array).is_empty(), "%s: halka kenarına dokununca doğru düğme tetiklendi (%d/%d)%s" % [nm, int(res["edge_ok"]), int(res["edge_tested"]), "" if (res["wrong"] as Array).is_empty() else " " + "
+		_assert(int(res["edge_tested"]) >= 1 and (res["wrong"] as Array).is_empty(), "%s: hedef kenarına dokununca doğru düğme tetiklendi (%d/%d)%s" % [nm, int(res["edge_ok"]), int(res["edge_tested"]), "" if (res["wrong"] as Array).is_empty() else " " + "
    ".join(res["wrong"])])
 		# Oyun ekranı: tahta ve tepsi halkalardan korunuyor
 		await _frames(1)

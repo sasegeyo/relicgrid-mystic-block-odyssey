@@ -4,7 +4,7 @@ extends RefCounted
 ## Arka planda yüklenen sahne önbelleğe girer; change_scene_to_file aynı yolu önbellekten alır, yükleme
 ## bitmemişse onu bekler (iki kez yüklenmez). Testlerde çalışmaz (her test kendi yükler, hızlı kapanır).
 
-const TestMode := preload("res://scripts/TestMode.gd")
+const SavePaths := preload("res://scripts/SavePaths.gd")
 const SCENES: Array[String] = ["res://scenes/GameScene.tscn"]
 
 static var _held: Array = []  # önbellekte kalsın diye yüklenen sahnelerin referansı
@@ -15,7 +15,7 @@ static func start() -> void:
 	if _started:
 		return
 	_started = true
-	if TestMode.is_active() and TestMode.dir() == TestMode.TEST_DIR:
+	if SavePaths.dir() == "user://_test/":
 		return
 	for path in SCENES:
 		if ResourceLoader.has_cached(path):
