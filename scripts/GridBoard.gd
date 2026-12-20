@@ -29,6 +29,7 @@ var is_boss_board: bool = false
 ## Grup 12b: mücevher hedefi olan bölümlerde tepsi parçalarına mücevher konma olasılığı (PieceTray kullanır).
 var gem_rate: float = 0.0
 var _turn_counter: int = 0
+var _last_clear_turn := -2
 
 # Çizim geometrisi
 var cell_size: float = 64.0
@@ -202,6 +203,7 @@ func setup_from_level(config: Dictionary) -> void:
 	is_boss_board = bool(config.get("boss", false))
 	gem_rate = clampf(float(config.get("gem_rate", 0.0)), 0.0, 1.0)
 	_turn_counter = 0
+	_last_clear_turn = -2
 	streak_count = 0
 	moves_since_clear = 0
 	round_had_clear = false
@@ -850,22 +852,23 @@ func update_hover_preview(piece_data: Dictionary, global_visual_center: Vector2)
 					best_anchor = cand
 					valid = true
 
-	var prev_rows: Array[int] = ghost_clear_rows.duplicate()
-	var prev_cols: Array[int] = ghost_clear_cols.duplicate()
+	# Bir hücre üzerinde çok sayıda dokunma olayı gelebilir.
+	if valid and ghost_valid and best_anchor == ghost_anchor and is_same(piece_data, ghost_piece) and not _static_dirty:
+		return {"valid": true, "anchor": best_anchor}
+	var prev_rows := ghost_clear_rows
+	var prev_cols := ghost_clear_cols
 	ghost_active = valid
 	ghost_valid = valid
 	ghost_anchor = best_anchor
 	ghost_piece = piece_data
-	ghost_clear_rows.clear()
-	ghost_clear_cols.clear()
+	ghost_clear_rows = []
+	ghost_clear_cols = []
 	_ghost_invalid_cells.clear()
 
 	if valid:
 		var sim: Dictionary = _simulate_completed_lines(piece_data, best_anchor)
-		for rr in sim["rows"]:
-			ghost_clear_rows.append(int(rr))
-		for cc in sim["cols"]:
-			ghost_clear_cols.append(int(cc))
+		ghost_clear_rows = sim["rows"]
+		ghost_clear_cols = sim["cols"]
 	else:
 		# Sığmayan konumda tahta içindeyse hangi hücreye takıldığını gösteren ince kırmızı ipucu
 		var board_r := Rect2(board_origin, board_pixel_size)
@@ -1039,7 +1042,10 @@ func place_piece(piece_data: Dictionary, anchor: Vector2i) -> Dictionary:
 		wave_origin += Vector2(coord)
 	wave_origin /= float(maxi(1, placed_coords.size()))
 	if lines_count > 0 and not JuicyEffectsManager.reduced_motion() and DisplayServer.get_name() != "headless" and JuicyEffectsManager.fx_admit(1.0, JuicyEffectsManager.FxPrio.MID):
-		_sweep.play(full_rows, full_cols, wave_origin, get_cell_rect(0, 0).get_center(), cell_size + cell_gap, rows, cols, fever_moves_left > 0)
+		_sweep.play(full_rows, full_cols, wave_origin, get_cell_rect(0, 0).get_center(), cell_size + cell_gap, rows, cols, fever_moves_left > 0, PieceLibrary.get_palette(pal_id).highlight, _last_clear_turn == _turn_counter - 1)
+
+	if lines_count > 0:
+		_last_clear_turn = _turn_counter
 
 	var combo_rescued: bool = false
 	var combo_lost: bool = false

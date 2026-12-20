@@ -20,6 +20,15 @@ func run() -> void:
 		for ch in "İşğıöüç":
 			supported = supported and font.base_font.has_char(ch.unicode_at(0))
 		check(supported, "Nunito Türkçe karakterleri içeriyor")
+	var a = tm.make_button("A")
+	var b2 = tm.make_button("B")
+	root.add_child(a)
+	check(is_same(a.get_theme_stylebox("normal"), b2.get_theme_stylebox("normal")), "Aynı stil düğmeler arasında paylaşılıyor")
+	a.button_down.emit()
+	a.button_up.emit()
+	check(a.has_meta("_press_tw"), "İlk basış ve bırakma animasyonu başladı")
+	a.queue_free()
+	b2.free()
 	var library = load("res://scripts/PieceLibrary.gd")
 	var background := Color("#293454").srgb_to_linear().get_luminance()
 	for id in library.PALETTE_ORDER:
@@ -59,6 +68,25 @@ func run() -> void:
 	check(far.anchor == Vector2i(3, 2), "Bilinçli kaydırma yeni hücreye geçti")
 	board.clear_ghost_preview()
 	var tray = game.piece_tray
+	var masks_ok := true
+	for n in 8:
+		var row := 255 << (8 * n)
+		var column := 0x0101010101010101 << n
+		masks_ok = masks_ok and tray._full_axes(row) != 0 and tray._full_axes(column) != 0
+		masks_ok = masks_ok and tray._full_axes(row ^ (1 << (8 * n))) == 0 and tray._full_axes(column ^ (1 << n)) == 0
+	check(masks_ok, "8 satır ve 8 sütun tam ve eksik durumda tanındı")
+	for y in 8:
+		for x in 8:
+			board.cells[y][x].occupied = y in [0, 4] and x < 5
+	tray.refill_tray()
+	check(tray.last_plan_solvable and tray.last_plan_lines >= 2, "İki hazır çizgide ardışık temizleme planı")
+	tray._update_clear_hint(1.3)
+	var hint = tray._hint_move
+	check(not hint.is_empty() and board.can_place_piece(tray.slots[hint.slot], hint.anchor), "İpucu geçerli yere işaret ediyor")
+	tray.set_interaction_locked(true)
+	tray._update_clear_hint(0.1)
+	check(tray._hint_move.is_empty(), "Duraklatmada ipucu kapanıyor")
+	tray.set_interaction_locked(false)
 	var pool = library.get_all_shapes()
 	var square = library.get_shape_by_id("sq_3x3")
 	for y in 8:
@@ -71,6 +99,13 @@ func run() -> void:
 	check(original[0].id == "sq_3x3" and adjusted[0].id != original[0].id, "Dar alanda plan kopyası değişti")
 	check(plan.solvable and plan.lines >= 1, "Dar tahtada üç parça sığıyor ve çizgi temizleniyor")
 	check(not (adjusted[0].id == adjusted[1].id and adjusted[1].id == adjusted[2].id), "Üç özdeş kurtarıcı verilmedi")
+	var sweep = load("res://scripts/RuneSweep.gd").new()
+	root.add_child(sweep)
+	sweep.play([1], [], Vector2.ZERO, Vector2.ZERO, 50, 8, 8, false, Color.CORAL, true)
+	check(sweep._consecutive and sweep._tint == Color.CORAL, "Ardışık temizlemede taş renginde çift rün")
+	sweep.play([], [1], Vector2.ZERO, Vector2.ZERO, 50, 8, 8, false, Color.SKY_BLUE, false)
+	check(not sweep._consecutive and sweep._tint == Color.SKY_BLUE, "Yeni tek temizlemede iz sıfırlanıyor")
+	sweep.queue_free()
 	game.queue_free()
 	await process_frame
 	quit(1 if failures else 0)

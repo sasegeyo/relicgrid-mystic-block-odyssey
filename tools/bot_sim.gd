@@ -298,6 +298,8 @@ func run() -> void:
 	rng.seed = seed0 * 31 + 7
 	var G_moves: Array = []; var G_score: Array = []; var G_lines: Array = []; var G_bclear: Array = []
 	var G_fever: Array = []; var G_maxstreak: Array = []; var G_capped := 0
+	var successive := 0
+	var deal_times := []
 	var rounds := 0; var dry := 0; var clears_per_round: Array = []
 	var chain_lens: Array = []  # final length of each combo chain (streak when broken / game end)
 	var pauses := 0; var rescues := 0; var lost_after_pause := 0
@@ -335,6 +337,9 @@ func run() -> void:
 		while moves < maxmoves:
 			var mv: Dictionary
 			if bot == "random": mv = random_move()
+			elif bot == "hint":
+				mv = tray._clear_hint()
+				if mv.is_empty(): mv = casual_move()
 			elif bot == "casual": mv = casual_move()
 			elif bot == "smart" or bot == "mid": mv = smart_move()
 			else: mv = greedy_move()
@@ -361,6 +366,7 @@ func run() -> void:
 			var excite := false
 			if bool(s.get("fever_activated", false)): fevers += 1; excite = true
 			if lc > 0:
+				if last_cl > 0 and moves == last_cl + 1: successive += 1
 				round_clear = true
 				total_clears_ev += 1
 				gaps_clear.append(moves - last_cl); last_cl = moves
@@ -393,7 +399,9 @@ func run() -> void:
 				round_clear = false; round_lines = 0
 				tray.current_moves_hint = moves
 				tray.current_score_hint = score
+				var started := Time.get_ticks_usec()
 				tray.refill_tray()
+				deal_times.append(Time.get_ticks_usec() - started)
 				do_deal(score, moves)
 		if moves >= maxmoves: G_capped += 1
 		if board.streak_count > 0: chain_lens.append(board.streak_count)
@@ -426,6 +434,9 @@ func run() -> void:
 	out += " score avg=%.0f p10=%.0f p50=%.0f p90=%.0f | lines avg=%.1f | lines/move=%.3f\n" % [avg(G_score), pct(G_score, .1), pct(G_score, .5), pct(G_score, .9), avg(G_lines), avg(G_lines) / maxf(1, avg(G_moves))]
 	out += " allclear_offers=%d searches=%d avg_ms=%.1f max_ms=%.1f lowocc_deals=%d deals=%d\n" % [ac_offers, ac_searches, ac_sum_us / 1000.0 / maxf(1, ac_searches), ac_max_us / 1000.0, ac_lowocc, deals]
 	out += " boardclears/game=%.2f (games with >=1: %d) fever/game=%.2f fever_per_100mv=%.2f maxstreak avg=%.1f max=%d\n" % [avg(G_bclear), G_bclear.filter(func(v): return v > 0).size(), avg(G_fever), 100.0 * avg(G_fever) / maxf(1, avg(G_moves)), avg(G_maxstreak), int(pct(G_maxstreak, 1.0))]
+	out += " consecutive=%d/%d (%.2f%% of clear-moves)\n" % [successive, total_clears_ev, 100.0 * successive / maxi(1, total_clears_ev)]
+	if not deal_times.is_empty():
+		out += " deal_us p50=%d p95=%d max=%d\n" % [pct(deal_times, 0.5), pct(deal_times, 0.95), deal_times.max()]
 	out += " rounds=%d dry=%.1f%% clears/round avg=%.2f multi-line moves=%.1f%% of clear-moves\n" % [rounds, 100.0 * dry / maxi(1, rounds), avg(clears_per_round), 100.0 * multi / maxi(1, total_clears_ev)]
 	out += " 1-2 lines/round=%.1f%%\n" % (100.0 * clears_per_round.filter(func(n): return n in [1, 2]).size() / maxi(1, rounds))
 	out += " clearing plans=%d/%d\n" % [clear_plans, deals]

@@ -52,6 +52,8 @@ var _max_shape_tier: int = 2
 var _interaction_locked: bool = false
 
 var _dragging_slot: int = -1
+var _hint_delay := 0.0
+var _hint_move: Dictionary = {}
 var _is_touch_drag: bool = false
 var _drag_touch_index: int = -1
 var _drag_pointer_global: Vector2 = Vector2.ZERO
@@ -86,6 +88,7 @@ func _on_theme_changed(_tid: String) -> void:
 func _process(delta: float) -> void:
 	_pulse_acc += delta
 	_ac_poll()
+	_update_clear_hint(delta)
 	var reduced: bool = ThemeManager.reduced_motion
 	var dirty: bool = (_dragging_slot >= 0) or rotate_mode_active
 	for i in range(SLOT_COUNT):
@@ -116,6 +119,8 @@ func _process(delta: float) -> void:
 
 func setup_tray(board: GridBoard, seed_val: int, max_tier: int, is_special: bool = false, skip_refill: bool = false) -> void:
 	grid_board = board
+	_chain_moves.clear()
+	_reset_clear_hint()
 	_rng.seed = seed_val
 	_block_spawner = BlockSpawner.new(seed_val)
 	_max_shape_tier = clampi(max_tier, 0, 2)
@@ -291,6 +296,7 @@ func _ac_poll() -> void:
 			slots[i2]["gem"] = _rng.randi_range(0, (slots[i2]["cells"] as Array).size() - 1)
 		_slot_spawn_scales[i2] = 0.90
 	last_all_clear_offer = true
+	_chain_moves.clear()
 	_refresh_slot_fits()
 	queue_redraw()
 
@@ -507,6 +513,7 @@ var last_all_clear_search_usec: int = 0
 
 func refill_tray(guarantee_fit: bool = false) -> void:
 	_deal_serial += 1
+	_chain_moves.clear()
 	_deal_msec = Time.get_ticks_msec()
 	last_all_clear_offer = false
 	last_all_clear_search_usec = 0
@@ -534,28 +541,31 @@ func refill_tray(guarantee_fit: bool = false) -> void:
 			_combo_rescue_piece_given = false
 		# 8x8 Normal Sonsuz modda özel BlockSpawner (6-permütasyon lookahead + >65% kurtarma + >70% filtre)
 		if is_block_blast and grid_board.rows == 8 and grid_board.cols == 8:
-			if _block_spawner == null:
-				_block_spawner = BlockSpawner.new(_rng.randi())
-			var b8: Array[Array] = []
-			b8.resize(8)
-			for rr in range(8):
-				var row_a: Array = []
-				row_a.resize(8)
-				for cc in range(8):
-					row_a[cc] = 1 if bool(grid_board.cells[rr][cc]["occupied"]) else 0
-				b8[rr] = row_a
-			_block_spawner.difficulty = difficulty_for_moves(current_moves_hint)
-			_block_spawner.late_pressure = late_pressure_for_moves(current_moves_hint)
-			var allow_rescue_boost: bool = (not in_combo_chain) or (not _combo_rescue_piece_given)
-			var trio: Array[BlockSpawner.BlockShape] = _block_spawner.generate_trio(b8, allow_rescue_boost)
-			if in_combo_chain and _block_spawner.last_trio_used_rescue:
-				_combo_rescue_piece_given = true
-			for bs: BlockSpawner.BlockShape in trio:
-				var sh_dict: Dictionary = PieceLibrary.get_shape_by_id(bs.id)
-				if not sh_dict.is_empty():
-					planned.append(sh_dict)
-			if occupancy > 0.0 and current_moves_hint < int(RAMP_START_MOVES):
-				planned = _flexible_trio(planned, tier_filtered)
+			if current_moves_hint < int(RAMP_START_MOVES):
+				planned = _chain_trio(tier_filtered)
+			if planned.is_empty():
+				if _block_spawner == null:
+					_block_spawner = BlockSpawner.new(_rng.randi())
+				var b8: Array[Array] = []
+				b8.resize(8)
+				for rr in range(8):
+					var row_a: Array = []
+					row_a.resize(8)
+					for cc in range(8):
+						row_a[cc] = 1 if bool(grid_board.cells[rr][cc]["occupied"]) else 0
+					b8[rr] = row_a
+				_block_spawner.difficulty = difficulty_for_moves(current_moves_hint)
+				_block_spawner.late_pressure = late_pressure_for_moves(current_moves_hint)
+				var allow_rescue_boost: bool = (not in_combo_chain) or (not _combo_rescue_piece_given)
+				var trio: Array[BlockSpawner.BlockShape] = _block_spawner.generate_trio(b8, allow_rescue_boost)
+				if in_combo_chain and _block_spawner.last_trio_used_rescue:
+					_combo_rescue_piece_given = true
+				for bs: BlockSpawner.BlockShape in trio:
+					var sh_dict: Dictionary = PieceLibrary.get_shape_by_id(bs.id)
+					if not sh_dict.is_empty():
+						planned.append(sh_dict)
+				if occupancy > 0.0 and current_moves_hint < int(RAMP_START_MOVES):
+					planned = _flexible_trio(planned, tier_filtered)
 		else:
 			planned = _plan_tray(tier_filtered, guarantee_fit or not record_zone)
 		_maybe_offer_all_clear(planned, tier_filtered, occupancy)
@@ -596,7 +606,10 @@ func refill_tray(guarantee_fit: bool = false) -> void:
 
 	if grid_board != null:
 		var snap_final: Dictionary = _board_snapshot()
-		var ev_final: Dictionary = _sim_eval_tray_deep(snap_final, slots)
+		var ev_final := _verify_chain(snap_final)
+		if ev_final.is_empty():
+			_chain_moves.clear()
+			ev_final = _sim_eval_tray_deep(snap_final, slots)
 		last_plan_solvable = bool(ev_final["solvable"])
 		last_plan_lines = int(ev_final["lines"])
 		last_plan_moves = ev_final["moves"]
@@ -611,6 +624,120 @@ func refill_tray(guarantee_fit: bool = false) -> void:
 
 	queue_redraw()
 	check_moves_still_possible()
+
+
+# Normal 8×8 için her şeklin olası konumlarını bir kez üret. Tek bit tek hücre.
+# Havuz sabit şekillerle sınırlı, oynanan tahtalar önbellekte tutulmaz.
+var _placement_masks: Dictionary = {}
+var _chain_moves: Array = []
+
+
+func _masks_for(shape: Dictionary) -> PackedInt64Array:
+	if _placement_masks.has(shape.id):
+		return _placement_masks[shape.id]
+	var base := 0
+	for cell: Vector2i in shape.cells:
+		base |= 1 << (8 * cell.y + cell.x)
+	var masks := PackedInt64Array()
+	for y in range(9 - shape.height):
+		for x in range(9 - shape.width):
+			masks.append(base << (8 * y + x))
+	_placement_masks[shape.id] = masks
+	return masks
+
+
+# Satırların en düşük bitini ve sütunların ilk baytını sınayarak
+# taşma olmadan 16 çizgiyi birlikte denetle (işaret biti dahil).
+static func _full_axes(bits: int) -> int:
+	var rows := bits & (bits >> 1)
+	rows &= rows >> 2
+	rows &= rows >> 4
+	var cols := bits & (bits >> 8)
+	cols &= cols >> 16
+	cols &= cols >> 32
+	return (rows & 0x0101010101010101) | (cols & 255)
+
+
+# Yıldırım ve Fever dahil gerçek parçalarla aynı yolu doğrula.
+# Sıra geçerliyse tekrar altı farklı sıra taramak gerekmez.
+func _verify_chain(snapshot: Dictionary) -> Dictionary:
+	if _chain_moves.size() != SLOT_COUNT:
+		return {}
+	var state := BoardSim.clone_state(snapshot)
+	var lines := 0
+	for mv in _chain_moves:
+		var piece: Dictionary = slots[mv.slot]
+		if piece.id != mv.id or not _sim_fits(state, piece.cells, mv.x, mv.y):
+			return {}
+		lines += _sim_apply(state, piece.cells, mv.x, mv.y, piece.get("specs", {}))
+	return {"solvable": true, "moves": _chain_moves.duplicate(), "lines": lines, "placed": SLOT_COUNT}
+
+
+func _chain_trio(pool: Array[Dictionary]) -> Array:
+	var state := _board_snapshot()
+	var moves := []
+	if state.act.has(0):
+		return []
+	var result := []
+	var initial_count: int = state.occ.count(1)
+	var min_fits := clampi(5 - int(maxi(0, current_moves_hint - 63) / 25.0), 1, 5)
+	var candidates: Array[Dictionary] = []
+	for slot in SLOT_COUNT:
+		var bits := 0
+		var count := 0
+		for i in 64:
+			if state.occ[i]:
+				bits |= 1 << i
+				count += 1
+		var best_score := -1
+		var chosen: Dictionary = {}
+		var pos := Vector2i.ZERO
+		for sh in (pool if slot == 0 else candidates):
+			var size_cells: int = sh.cells.size()
+			if size_cells > 5 or (slot == 2 and result[0].id == sh.id and result[1].id == sh.id):
+				continue
+			var masks := _masks_for(sh)
+			var fits := 0
+			var clears := 0
+			var first := -1
+			var win := -1
+			for k in masks.size():
+				var mask := masks[k]
+				if bits & mask:
+					continue
+				fits += 1
+				if first < 0:
+					first = k
+				if _full_axes(bits | mask):
+					clears += 1
+					win = k
+			if fits == 0:
+				continue
+			if slot == 0:
+				if fits < min_fits and size_cells > 1:
+					continue
+				candidates.append(sh)
+			var straight: bool = sh.width == 1 or sh.height == 1
+			var value := _rng.randi_range(0, 20) + mini(fits, 6) * 5
+			if clears > 0:
+				value += 100 + mini(clears, 4) * 8
+			if count < 26 and initial_count < 30:
+				value += size_cells * 9 + (10 if straight else 0)
+			else:
+				value += 18 - 7 * absi(size_cells - 3)
+			if value > best_score:
+				best_score = value
+				chosen = sh
+				var index := win if win >= 0 else first
+				var width_cells: int = 9 - sh.width
+				pos = Vector2i(index % width_cells, floori(float(index) / width_cells))
+		if chosen.is_empty():
+			return []
+		result.append(chosen)
+		moves.append({"slot": slot, "x": pos.x, "y": pos.y, "id": chosen.id})
+		_sim_apply(state, chosen.cells, pos.x, pos.y)
+	_chain_moves = moves
+	return result
 
 
 ## Normal Sonsuz'da yalnızca tek bir sırayla oynanabilen tepsileri azalt.
@@ -853,6 +980,8 @@ func _try_rotate_at(local_pos: Vector2) -> void:
 		symmetric_rotate_rejected.emit()
 		return
 
+	_chain_moves.clear()
+	_reset_clear_hint()
 	var rot: Array[Vector2i] = PieceLibrary.rotate_cells_90(cells_arr)
 	var b: Vector2i = PieceLibrary.compute_bounds(rot)
 	piece["cells"] = rot
@@ -1014,6 +1143,7 @@ func _finish_drag(global_pointer: Vector2) -> void:
 
 
 func _refresh_slot_fits() -> void:
+	_reset_clear_hint()
 	for i in range(SLOT_COUNT):
 		var p: Dictionary = slots[i]
 		if grid_board == null or p.is_empty():
@@ -1026,12 +1156,92 @@ func check_moves_still_possible() -> void:
 	_refresh_slot_fits()
 	if _interaction_locked or grid_board == null:
 		return
-	var active: Array = get_active_pieces()
-	if not active.is_empty() and not grid_board.has_any_valid_move(active):
+	var occupied := false
+	for i in SLOT_COUNT:
+		if not slots[i].is_empty():
+			occupied = true
+			if _slot_fits[i]:
+				return
+	if occupied:
 		no_moves_remaining.emit()
 
 
+# Bekleyen oyuncuya çizgi kapatan hamleyi veya ona hazırlık adımını göster.
+# Tek sefer hesaplanır. Dokunma, duraklama veya yeni tepsi öneriyi kaldırır.
+func _reset_clear_hint() -> void:
+	_hint_delay = 0.0
+	if not _hint_move.is_empty():
+		_hint_move = {}
+		queue_redraw()
+
+
+func _update_clear_hint(delta: float) -> void:
+	if grid_board == null or grid_board.scoring_mode != LevelGenerator.MODE_NORMAL_ENDLESS:
+		return
+	if _dragging_slot >= 0 or _interaction_locked or rotate_mode_active or grid_board.active_booster != "" or not grid_board.tutorial_cells.is_empty():
+		_reset_clear_hint()
+		return
+	if _hint_delay >= 1.25:
+		return
+	_hint_delay += delta
+	if _hint_delay >= 1.25:
+		_hint_move = _clear_hint()
+		if not _hint_move.is_empty():
+			queue_redraw()
+
+
+func _clear_hint() -> Dictionary:
+	var state := _board_snapshot()
+	# Oyuncu farklı bir yer seçmiş olabilir. Kalan yolu canlı tahtada doğrula.
+	var sim := BoardSim.clone_state(state)
+	var setup := {}
+	var cleared := 0
+	for mv in _chain_moves:
+		var piece: Dictionary = slots[mv.slot]
+		if piece.is_empty():
+			continue
+		if piece.id != mv.id or not _sim_fits(sim, piece.cells, mv.x, mv.y):
+			setup = {}
+			break
+		if setup.is_empty():
+			setup = {"slot": mv.slot, "anchor": Vector2i(mv.x, mv.y)}
+		var gained := _sim_apply(sim, piece.cells, mv.x, mv.y, piece.get("specs", {}))
+		if gained > 0 and mv.slot == setup.slot:
+			return setup
+		cleared += gained
+	var best := {}
+	var lines := 0
+	for i in SLOT_COUNT:
+		if slots[i].is_empty():
+			continue
+		var mv := _sim_best_move(state, slots[i])
+		if int(mv.get("lines", 0)) > lines:
+			lines = mv.lines
+			best = {"slot": i, "anchor": Vector2i(mv.x, mv.y)}
+	return setup if best.is_empty() and cleared > 0 else best
+
+
+func _draw_clear_hint() -> void:
+	if _hint_move.is_empty() or _dragging_slot >= 0:
+		return
+	var i: int = _hint_move.slot
+	var anchor: Vector2i = _hint_move.anchor
+	if not grid_board.can_place_piece(slots[i], anchor):
+		return
+	var gold := Color("#FFDF87")
+	var slot := _get_slot_rect(i)
+	var mark := Vector2(slot.get_center().x, slot.position.y + 7.0)
+	draw_polyline(PackedVector2Array([mark + Vector2(-9, 6), mark + Vector2(0, -3), mark + Vector2(9, 6)]), gold, 4.0, true)
+	var board_to_local := get_global_transform().affine_inverse() * grid_board.get_global_transform()
+	for offset: Vector2i in slots[i].cells:
+		var cell := anchor + offset
+		var rect := board_to_local * grid_board.get_cell_rect(cell.y, cell.x).grow(-5.0)
+		draw_rect(rect, Color(gold, 0.13))
+		draw_rect(rect, Color(gold, 0.8), false, 2.5)
+
+
 func _draw() -> void:
+	_draw_clear_hint()
 	var td: Dictionary = ThemeManager.get_theme_data()
 	var slot_bg: Color = td["card_bg"]
 	var slot_border: Color = td["border_gold"] if rotate_mode_active else td["border_stone"]
