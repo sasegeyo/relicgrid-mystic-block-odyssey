@@ -5,6 +5,7 @@ var _rays: Array[Vector2] = []
 var _elapsed := 0.0
 var _unit := 0.0
 var _tint := Color.WHITE
+var _consecutive := false
 
 
 func _ready() -> void:
@@ -17,11 +18,12 @@ func reset() -> void:
 	_rays.clear()
 
 
-func play(lines: Array, columns: Array, origin: Vector2, first: Vector2, step: float, rows: int, cols: int, fever: bool) -> void:
+func play(lines: Array, columns: Array, origin: Vector2, first: Vector2, step: float, rows: int, cols: int, fever: bool, gem_color := Color("#45F4D5"), consecutive := false) -> void:
 	_rays.clear()
 	_unit = step
 	_elapsed = 0.0
-	_tint = Color("#FFB636") if fever else Color("#45F4D5")
+	_tint = gem_color.lerp(Color("#FFB636"), 0.6) if fever else gem_color
+	_consecutive = consecutive
 	for row in lines:
 		var start := first + Vector2(origin.x, row) * step
 		_rays.append_array([start, Vector2(first.x, start.y), start, Vector2(first.x + (cols - 1) * step, start.y)])
@@ -64,5 +66,8 @@ func _draw() -> void:
 		if head != tail:
 			draw_line(tail, head, Color(_tint, alpha * 0.35), _unit * 0.18, true)
 			draw_line(tail, head, Color(1, 0.95, 0.70, alpha), _unit * 0.05, true)
+		if _consecutive and head.distance_to(start) > _unit * 0.6:
+			var echo := head.move_toward(start, _unit * 0.6)
+			draw_mark(self, echo, _unit * 0.11, alpha * 0.72)
 		draw_circle(head, _unit * 0.29, Color(_tint, alpha * 0.26))
 		draw_mark(self, head, _unit * (0.16 + 0.09 * t), alpha)

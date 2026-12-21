@@ -2553,7 +2553,7 @@ func _clear_modal_children() -> void:
 
 
 func _hide_modal() -> void:
-	_modal_mosaic_strip = null
+	_clear_modal_children()
 	_modal_backdrop.visible = false
 
 
