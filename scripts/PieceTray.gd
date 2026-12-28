@@ -680,7 +680,7 @@ func _chain_trio(pool: Array[Dictionary]) -> Array:
 		return []
 	var result := []
 	var initial_count: int = state.occ.count(1)
-	var min_fits := clampi(5 - int(maxi(0, current_moves_hint - 63) / 25.0), 1, 5)
+	var min_fits := clampi(6 - int(maxi(0, current_moves_hint - 56) / 25.0), 1, 6)
 	var candidates: Array[Dictionary] = []
 	for slot in SLOT_COUNT:
 		var bits := 0
@@ -692,9 +692,14 @@ func _chain_trio(pool: Array[Dictionary]) -> Array:
 		var best_score := -1
 		var chosen: Dictionary = {}
 		var pos := Vector2i.ZERO
+		var max_cells := 5
+		if initial_count < 24:
+			max_cells = 9 if current_moves_hint % 6 == 0 and slot == 0 else 6
+		elif initial_count >= 36:
+			max_cells = 3
 		for sh in (pool if slot == 0 else candidates):
 			var size_cells: int = sh.cells.size()
-			if size_cells > 5 or (slot == 2 and result[0].id == sh.id and result[1].id == sh.id):
+			if size_cells > max_cells or (slot == 2 and result[0].id == sh.id and result[1].id == sh.id):
 				continue
 			var masks := _masks_for(sh)
 			var fits := 0
@@ -711,7 +716,7 @@ func _chain_trio(pool: Array[Dictionary]) -> Array:
 				if _full_axes(bits | mask):
 					clears += 1
 					win = k
-			if fits == 0:
+			if fits == 0 or (size_cells >= 6 and fits < 10):
 				continue
 			if slot == 0:
 				if fits < min_fits and size_cells > 1:
@@ -720,9 +725,9 @@ func _chain_trio(pool: Array[Dictionary]) -> Array:
 			var straight: bool = sh.width == 1 or sh.height == 1
 			var value := _rng.randi_range(0, 20) + mini(fits, 6) * 5
 			if clears > 0:
-				value += 100 + mini(clears, 4) * 8
-			if count < 26 and initial_count < 30:
-				value += size_cells * 9 + (10 if straight else 0)
+				value += 120 + mini(clears, 8) * 12 + roundi(24.0 * clears / fits) + size_cells * 6
+			if count < 31 and initial_count < 32:
+				value += size_cells * 14 + (8 if straight else 0)
 			else:
 				value += 18 - 7 * absi(size_cells - 3)
 			if value > best_score:
