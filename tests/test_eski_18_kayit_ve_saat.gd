@@ -14,14 +14,6 @@ func _process(_d: float) -> bool:
 	var bp = root.get_node("BattlePass")
 	var dq = root.get_node("DailyQuests")
 	if _f == 3:
-		# 1) Kayıt birleştirme: aynı karede 5 kayıt -> tek yazma, sonraki karede diske iner
-		gs.save_game_now()
-		gs.coins = 4242
-		for i in 5:
-			gs.save_game()
-		ok(gs._save_queued, "aynı karedeki kayıtlar kuyruğa alındı")
-		var d = JSON.parse_string(FileAccess.get_file_as_string(gs.SAVE_PATH))
-		ok(int(d.get("coins", -1)) != 4242, "kayıt henüz diske yazılmadı (birleştiriliyor)")
 		# 2) Saat geri alma: hafta kapanmıyor
 		gs.cohort_tier_index = 3
 		gs.weekly_key = "W-999999"
@@ -51,10 +43,23 @@ func _process(_d: float) -> bool:
 		dq._load()
 		dq._sync_day()
 		ok(dq.quests.size() == dq.QUESTS_PER_DAY, "bozuk görev kaydından sonra görevler düzgün (%d görev)" % dq.quests.size())
-	if _f == 6:
+	if _f == 5:
+		# Takvim testinin haftalık ödülü tamamlandıktan sonra sabit test bakiyesini yaz.
+		# 1) Kayıt birleştirme: aynı karede 5 kayıt -> tek yazma, sonraki karede diske iner
+		gs.save_game_now()
+		gs.coins = 4242
+		for i in 5:
+			gs.save_game()
+		ok(gs._save_queued, "aynı karedeki kayıtlar kuyruğa alındı")
+		var d = load("res://scripts/SafeSave.gd").read_json(gs.SAVE_PATH)
+		ok(int(d.get("coins", -1)) != 4242, "kayıt henüz diske yazılmadı (birleştiriliyor)")
+	if _f == 8:
 		var SafeSaveCls = load("res://scripts/SafeSave.gd")
+		# Ertelenen iş birkaç kare önce başlar. Disk yazımının bitişi kare sayısına bağlı değildir.
+		if gs._writer != null:
+			gs._writer.join()
 		var d2 = SafeSaveCls.read_json(gs.SAVE_PATH)
-		ok(d2 is Dictionary and int(d2.get("coins", -1)) == 4242 and not gs._save_queued, "bekleyen kayıt sonraki karede diske yazıldı")
+		ok(d2 is Dictionary and int(d2.get("coins", -1)) == 4242 and not gs._save_queued, "birleştirilen kayıt işçi tamamlanınca diskte")
 		# 5) Kayıt maliyeti
 		var t0 := Time.get_ticks_usec()
 		for i in 20:
