@@ -111,18 +111,11 @@ func _run() -> void:
 	# =========================================================================
 	# Boş tepsi kaydı senaryosu: RNG durumu kaydedilmiş ama tray_slots boş
 	var rng_snap: Dictionary = g2.piece_tray.export_rng_state()
-	var empty_tray_payload: Dictionary = {
-		"snapshot_version": 2,
-		"mode": int(gs.PlayMode.MODE_NORMAL_ENDLESS),
-		"stage": 0,
-		"score": 500,
-		"moves_used": 6,
-		"combo_streak": 0,
-		"moves_since_clear": 0,
-		"occupied_cells": g2.grid_board.export_occupied_cells(),
-		"tray_rng": rng_snap,
-		"tray_slots": []
-	}
+	# Aynı turu iki kez oynat: hamle sayısı, Fever ve tahta da RNG gibi dağıtımı etkiler.
+	g2.save_current_progress()
+	bsm._save_now()
+	var empty_tray_payload: Dictionary = bsm.load_run(int(gs.PlayMode.MODE_NORMAL_ENDLESS), 0)
+	empty_tray_payload["tray_slots"] = []
 	bsm.save_run(empty_tray_payload)
 	bsm._save_now()
 	# Kesintisiz tarafta o RNG'den üretilecek tepsi:

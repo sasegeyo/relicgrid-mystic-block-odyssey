@@ -88,6 +88,16 @@ func run() -> void:
 	check(tray._hint_move.is_empty(), "Duraklatmada ipucu kapanıyor")
 	tray.set_interaction_locked(false)
 	var pool = library.get_all_shapes()
+	for y in 8:
+		for x in 8:
+			board.cells[y][x].occupied = x < 5 and x != y
+	board.cells[0][0].occupied = true
+	var crowded = tray._chain_trio(pool)
+	check(crowded.size() == 3, "Yoğun tahtada üç parçalık yol bulundu")
+	var small_only := true
+	for shape in crowded:
+		small_only = small_only and shape.cells.size() <= 3
+	check(small_only, "Yoğun tahtada dar boşluklara uygun parçalar seçildi")
 	var square = library.get_shape_by_id("sq_3x3")
 	for y in 8:
 		for x in 8:
