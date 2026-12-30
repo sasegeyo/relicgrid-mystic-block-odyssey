@@ -7,6 +7,7 @@ signal shop_closed
 
 const InviteCardModalScript := preload("res://scripts/InviteCardModal.gd")
 
+var _price_buttons: Dictionary = {}
 var is_overlay: bool = false
 var _bg_rect: ColorRect
 var _main_vbox: VBoxContainer
@@ -22,6 +23,7 @@ func _ready() -> void:
 	ThemeManager.apply_safe_area_margins($SafeMargin)
 	_main_vbox.add_theme_constant_override("separation", 16)
 
+	BillingManager.purchase_pending.connect(_show_pending_payment)
 	ThemeManager.theme_changed.connect(_on_theme_changed)
 	if not BillingManager.sku_details_loaded.is_connected(_on_sku_prices_loaded):
 		BillingManager.sku_details_loaded.connect(_on_sku_prices_loaded)
@@ -50,11 +52,22 @@ func _on_theme_changed(_tid: String) -> void:
 	_rebuild_shop.call_deferred()
 
 
-func _on_sku_prices_loaded(_prices: Dictionary) -> void:
-	_rebuild_shop.call_deferred()
+func _show_pending_payment(sku: String) -> void:
+	var button: Button = _price_buttons.get(sku)
+	if is_instance_valid(button):
+		button.disabled = true
+		button.text = ThemeManager.localize("Ödeme bekleniyor")
+
+
+func _on_sku_prices_loaded(prices: Dictionary) -> void:
+	for sku in prices:
+		var button: Button = _price_buttons.get(sku)
+		if is_instance_valid(button) and not BillingManager.pending_payment_skus.has(sku) and not str(prices[sku]).is_empty():
+			button.text = str(prices[sku])
 
 
 func _rebuild_shop() -> void:
+	_price_buttons.clear()
 	var td: Dictionary = ThemeManager.get_theme_data()
 	_bg_rect.color = Color(0.02, 0.04, 0.03, 0.96) if is_overlay else td["bg_deep"]
 
@@ -135,6 +148,9 @@ func _rebuild_shop() -> void:
 	else:
 		var na_price: String = BillingManager.get_formatted_price(BillingManager.SKU_NO_ADS, "REKLAMSIZ AÇ")
 		var buy_na := ThemeManager.make_button(na_price, 20, "amber_solid", 14, "star")
+		_price_buttons[BillingManager.SKU_NO_ADS] = buy_na
+		if BillingManager.pending_payment_skus.has(BillingManager.SKU_NO_ADS):
+			_show_pending_payment(BillingManager.SKU_NO_ADS)
 		buy_na.custom_minimum_size = Vector2(150, 56)
 		buy_na.pressed.connect(func() -> void:
 			buy_na.disabled = true
@@ -361,6 +377,9 @@ func _make_coin_pack_card(art_name: String, title_txt: String, amount: int, is_a
 		var sku: String = BillingManager.SKU_COINS_500 if amount <= BillingManager.COINS_SMALL else (BillingManager.SKU_COINS_1500 if amount <= BillingManager.COINS_MEDIUM else BillingManager.SKU_COINS_5000)
 		var price_lbl: String = BillingManager.get_formatted_price(sku, "SATIN AL")
 		var get_btn := ThemeManager.make_button(price_lbl, 18, "amber_solid", 12, "shop")
+		_price_buttons[sku] = get_btn
+		if BillingManager.pending_payment_skus.has(sku):
+			_show_pending_payment(sku)
 		get_btn.custom_minimum_size = Vector2(0, 50)
 		get_btn.pressed.connect(func() -> void:
 			get_btn.disabled = true
@@ -565,7 +584,10 @@ func _make_starter_card() -> PanelContainer:
 	vb.add_child(ThemeManager.make_label("BAŞLANGIÇ PAKETİ", 24, "gold_light"))
 	vb.add_child(ThemeManager.make_label(ThemeManager.localize("%d Altın + 4x%d güçlendirici · %d gün kaldı") % [GameState.STARTER_PACK_COINS, GameState.STARTER_PACK_BOOSTERS, GameState.starter_pack_days_left()], 15, "text_dim"))
 	hb.add_child(vb)
-	var buy := ThemeManager.make_button(BillingManager.get_formatted_price(BillingManager.SKU_STARTER_PACK, BillingManager.STARTER_PACK_PRICE_LABEL), 20, "emerald", 14, "gift")
+	var buy := ThemeManager.make_button(BillingManager.get_formatted_price(BillingManager.SKU_STARTER_PACK, "SATIN AL"), 20, "emerald", 14, "gift")
+	_price_buttons[BillingManager.SKU_STARTER_PACK] = buy
+	if BillingManager.pending_payment_skus.has(BillingManager.SKU_STARTER_PACK):
+		_show_pending_payment(BillingManager.SKU_STARTER_PACK)
 	buy.custom_minimum_size = Vector2(150, 56)
 	buy.pressed.connect(func() -> void:
 		buy.disabled = true
@@ -627,6 +649,9 @@ func _make_vip_card() -> PanelContainer:
 	else:
 		var price: String = BillingManager.get_formatted_price(BillingManager.SKU_VIP, "VIP OL")
 		var buy := ThemeManager.make_button(price, 22, "purple", 14, "star")
+		_price_buttons[BillingManager.SKU_VIP] = buy
+		if BillingManager.pending_payment_skus.has(BillingManager.SKU_VIP):
+			_show_pending_payment(BillingManager.SKU_VIP)
 		buy.custom_minimum_size = Vector2(0, 58)
 		buy.pressed.connect(func() -> void:
 			buy.disabled = true

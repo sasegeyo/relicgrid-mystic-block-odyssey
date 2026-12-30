@@ -1,7 +1,7 @@
 extends Node
 const SafeSave := preload("res://scripts/SafeSave.gd")
 ## Kalıcı oyun durumu, kayıt/yükleme (user://relicgrid_save.json),
-## 500 bölümlük kampanya, Günlük Mozaik, Normal/Özel Sonsuz modlar,
+## 200 bölümlük kampanya, Günlük Mozaik, Normal/Özel Sonsuz modlar,
 ## Altın (coins), No Ads, Güçlendiriciler (boosters) ve Temalar yöneticisi.
 
 signal state_updated
@@ -145,6 +145,7 @@ const STARTER_PACK_DAYS: int = 3
 const STARTER_PACK_COINS: int = 1500
 const STARTER_PACK_BOOSTERS: int = 3
 var install_day_key: String = ""
+var purchase_receipts: Dictionary = {}
 var starter_pack_bought: bool = false
 var starter_last_shown_key: String = ""
 var boosters: Dictionary = {
@@ -1679,6 +1680,7 @@ func _build_save_payload() -> Dictionary:
 		"vip_wheel_day": vip_wheel_day,
 		"daily_wheel_day": daily_wheel_day,
 		"install_day_key": install_day_key,
+		"purchase_receipts": purchase_receipts,
 		"starter_pack_bought": starter_pack_bought,
 		"starter_last_shown_key": starter_last_shown_key,
 		"boosters": boosters,
@@ -1768,6 +1770,8 @@ func import_cloud_payload(data: Dictionary) -> void:
 
 
 func _apply_save_dict(data: Dictionary) -> void:
+	var receipts: Variant = data.get("purchase_receipts", {})
+	purchase_receipts = receipts.duplicate() if receipts is Dictionary else {}
 
 	unlocked_stage = clampi(SafeSave.as_int(data, "unlocked_stage", 1), 1, MAX_CAMPAIGN_STAGE)
 	var legacy_endless: int = maxi(0, SafeSave.as_int(data, "endless_high_score", 0))

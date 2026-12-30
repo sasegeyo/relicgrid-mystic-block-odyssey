@@ -379,9 +379,9 @@ func _rebuild_menu() -> void:
 	elif _selected_mode == GameState.PlayMode.DAILY_MOSAIC:
 		play.text += " · " + ThemeManager.t("daily")
 	else:
-		var score := int(BoardSaveManager.load_run(_selected_mode).get("score", 0))
-		if score > 0:
-			play.text += " · %d" % score
+		var saved := BoardSaveManager.load_run(_selected_mode)
+		var action := "OYNA" if saved.is_empty() else "DEVAM ET"
+		play.text = ThemeManager.localize(options[_selected_mode]) + " · " + ThemeManager.localize(action)
 
 	# 2'li temiz yan modlar: MACERA + GÜNLÜK
 	var sub_grid := GridContainer.new()
@@ -840,7 +840,7 @@ static func open_starter_pack_modal(parent: Node, on_closed: Callable) -> Contro
 		ThemeManager.localize("%d Altın + her güçlendiriciden %d tane") % [GameState.STARTER_PACK_COINS, GameState.STARTER_PACK_BOOSTERS],
 		ThemeManager.localize("Sadece bir kez · %d gün kaldı") % GameState.starter_pack_days_left(),
 	]
-	m.primary_text = ThemeManager.localize("SATIN AL") + " " + BillingManager.get_formatted_price(BillingManager.SKU_STARTER_PACK, BillingManager.STARTER_PACK_PRICE_LABEL)
+	m.primary_text = BillingManager.get_formatted_price(BillingManager.SKU_STARTER_PACK, ThemeManager.localize("SATIN AL"))
 	m.secondary_text = "Belki sonra"
 	m.icon_name = "gift"
 	m.primary_pressed.connect(func() -> void:

@@ -48,6 +48,7 @@ const PREMIUM_MILESTONES: Dictionary = {
 
 var season_id: int = -1
 var xp: int = 0
+var purchase_receipts: Dictionary = {}
 var premium: bool = false
 var claimed_free: Array = []
 var claimed_premium: Array = []
@@ -443,6 +444,7 @@ func _build_save_payload() -> Dictionary:
 	return {
 		"season_id": season_id,
 		"xp": xp,
+		"purchase_receipts": purchase_receipts,
 		"premium": premium,
 		"claimed_free": claimed_free,
 		"claimed_premium": claimed_premium,
@@ -514,6 +516,8 @@ func import_cloud_payload(data: Dictionary) -> void:
 
 
 func _apply_save_dict(data: Dictionary) -> void:
+	var receipts: Variant = data.get("purchase_receipts", {})
+	purchase_receipts = receipts.duplicate() if receipts is Dictionary else {}
 	season_id = SafeSave.as_int(data, "season_id", -1)
 	xp = maxi(0, SafeSave.as_int(data, "xp", 0))
 	premium = SafeSave.as_bool(data, "premium", false)

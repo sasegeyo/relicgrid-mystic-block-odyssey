@@ -44,6 +44,10 @@ func _process(delta: float) -> void:
 
 
 static func draw_mark(canvas: CanvasItem, at: Vector2, radius: float, opacity: float) -> void:
+	# Sabit koyu zemin, açık taşın üstünde de rünü okunur tutar.
+	canvas.draw_circle(at, radius * 1.32, Color(0.09, 0.04, 0.16, 0.72))
+	canvas.draw_circle(at, radius * 1.14, Color(1.0, 0.69, 0.22, 0.16 + 0.38 * opacity))
+	opacity = 0.8 + 0.2 * opacity
 	var dx := Vector2.RIGHT * radius * 0.72
 	var dy := Vector2.DOWN * radius
 	var diamond := PackedVector2Array([at - dy, at + dx, at + dy, at - dx, at - dy])

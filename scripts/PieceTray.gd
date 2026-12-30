@@ -725,7 +725,7 @@ func _chain_trio(pool: Array[Dictionary]) -> Array:
 			var straight: bool = sh.width == 1 or sh.height == 1
 			var value := _rng.randi_range(0, 20) + mini(fits, 6) * 5
 			if clears > 0:
-				value += 120 + mini(clears, 8) * 12 + roundi(24.0 * clears / fits) + size_cells * 6
+				value += 140 + mini(clears, 12) * 18 + roundi(95.0 * clears / fits) + size_cells * 3
 			if count < 31 and initial_count < 32:
 				value += size_cells * 14 + (8 if straight else 0)
 			else:

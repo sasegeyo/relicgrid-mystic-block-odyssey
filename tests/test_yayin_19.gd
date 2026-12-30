@@ -199,13 +199,17 @@ func _run() -> void:
 	backend.show_rewarded(func(c: bool) -> void: res_dup.append(c))
 	_assert(res_dup.size() == 1 and res_dup[0] == true, "Çift/karma SDK sinyalinde on_done yalnızca 1 kez çağrıldı")
 
-	# Arka plana gitme -> on_done(false) tam 1 kez
+	# Reklam etkinliği uygulamayı duraklatsa da ödül ve kapanış sinyalleri geçerli kalır.
 	mock_ad.mode = "hang"
 	var res_pause: Array = []
 	backend.show_rewarded(func(c: bool) -> void: res_pause.append(c))
-	backend.on_app_paused()
-	backend.on_app_paused()
-	_assert(res_pause == [false], "Uygulama arka plana gidince takılı reklam on_done(false) ile kapandı")
+	var prior_backend = adm._admob_backend
+	adm._admob_backend = backend
+	adm.notification(Node.NOTIFICATION_APPLICATION_PAUSED)
+	adm._admob_backend = prior_backend
+	backend._on_reward_earned()
+	backend._on_ad_closed()
+	_assert(res_pause == [true], "Duraklama sonrası kazanılan reklam ödülü bir kez teslim edildi")
 
 	# Zaman aşımı -> on_done(false) tam 1 kez
 	mock_ad.mode = "hang"
@@ -257,6 +261,8 @@ func _run() -> void:
 
 	# Altın paketi alımı -> consume + kalıcı jeton kaydı
 	var coins_start: int = gs.coins
+	mock_bill.purchases_updated.emit([{"sku": bm.SKU_COINS_500, "purchase_token": "tok_coins_1", "purchase_state": 2}])
+	_assert(gs.coins == coins_start and bm.pending_payment_skus.has(bm.SKU_COINS_500), "Bekleyen ödeme ödül verilmeden ayrı gösterildi")
 	mock_bill.purchases_updated.emit([
 		{"sku": bm.SKU_COINS_500, "purchase_token": "tok_coins_1", "purchase_state": 1, "is_acknowledged": false}
 	])
@@ -270,6 +276,13 @@ func _run() -> void:
 		{"sku": bm.SKU_COINS_500, "purchase_token": "tok_coins_1", "purchase_state": 1, "is_acknowledged": false}
 	])
 	_assert(gs.coins == coins_start + bm.COINS_SMALL, "Yeniden açılışta aynı purchase_token ikinci kez altın vermedi")
+
+	# Ödül yazıldıktan sonra Play bildirimi yarıda kalırsa kayıt tek başına yeterlidir.
+	bm._processed_tokens.clear()
+	bm._backend._processed_tokens.clear()
+	gs.load_save()
+	mock_bill.purchases_updated.emit([{"sku": bm.SKU_COINS_500, "purchase_token": "tok_coins_1", "purchase_state": 1}])
+	_assert(gs.coins == coins_start + bm.COINS_SMALL, "Makbuz kaydı yeniden teslimde ikinci ödemeyi engelledi")
 
 	# Premium zaten açıkken gelen alım consume EDİLMEMELİ ve reddedilmeli
 	bp.premium = true
