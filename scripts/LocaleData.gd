@@ -14,6 +14,7 @@ const EXACT: Dictionary = {
 		"COMBO x2!": "KOMBO x2!"
 	},
 	"en": {
+		"Ödeme bekleniyor": "Payment pending",
 		"PAZAR": "SHOP", "Pazar": "Shop", "GERİ": "BACK", "NO ADS": "NO ADS",
 		"Banner reklam yok": "No banner ads", "AKTİF": "ACTIVE", "VIP AÇ": "GET VIP",
 		"JOKER KARTLARI": "JOKER CARDS", "ALTIN HAZİNESİ": "GOLD TREASURE", "TEMALAR": "THEMES",

@@ -6,7 +6,7 @@
 
 ## Özellikler
 - **Blok bulmaca:** 8×8 ve 9×9 tahtalar, değişken tapınak mimarileri, hayalet önizleme, kombo zinciri, Fever ve tahta temizleme anları.
-- **Dört mod:** Normal Sonsuz, Özel Sonsuz (mücevher ve özel rünler), Günlük Bulmaca, 500 bölümlük Macera (10 biyom, hamle sınırı, patron bölümleri).
+- **Dört mod:** Normal Sonsuz, Özel Sonsuz (mücevher ve özel rünler), Günlük Bulmaca, 200 bölümlük Macera (10 biyom, hamle sınırı, patron bölümleri).
 - **Meta:** Sezon Kartı, günlük görevler, günlük giriş ödülü, Hediye Çarkı, VIP Çarkı, Reklam Yolu, haftalık lig, klan, başarımlar.
 - **Mağaza:** VIP, NO ADS, Premium Sezon Kartı, altın paketleri, başlangıç paketi, güçlendiriciler ve temalar.
 - **Diller:** Türkçe ve İngilizce ile birlikte birçok dil (`scripts/LocaleData.gd`).

@@ -6,6 +6,9 @@ const PlayBillingBackend := preload("res://scripts/platform/PlayBillingBackend.g
 ## Release derlemede sahte/bedava satın alma KESİNLİKLE kapalıdır.
 
 signal purchase_completed(sku: String, success: bool)
+signal purchase_pending(sku: String)
+var pending_payment_skus: Dictionary = {}
+
 signal sku_details_loaded(prices: Dictionary)
 
 const SKU_NO_ADS: String = "relicgrid_no_ads"
@@ -24,7 +27,6 @@ const SKU_COINS_5000: String = "relicgrid_coins_5000"
 ## Başlangıç paketi (tek seferlik, tüketilmez). Play Console'da aynı kimlikle açılmalı.
 const SKU_STARTER_PACK: String = "relicgrid_starter_pack"
 ## Mağazada gösterilecek fiyat. Gerçek fiyat Play Console'dan gelir; bağlanınca ondan okunmalı.
-const STARTER_PACK_PRICE_LABEL: String = "₺49,99"
 
 ## Sezonluk Premium Pass (28 günlük) tüketilebilir olmalı ki sonraki sezonda tekrar alınabilsin.
 const VALID_SKUS: Array[String] = [
@@ -161,8 +163,10 @@ func _on_purchases_updated(purchases: Array) -> void:
 		var sku: String = str(p.get("sku", ""))
 		var token: String = str(p.get("purchase_token", ""))
 		var state: int = int(p.get("purchase_state", 0))
-		if state == 2: # PENDING (ödeme onayı bekleniyor — bekleyen callback'i serbest bırak)
-			_finish_callback(sku, false)
+		if state == 2:
+			if VALID_SKUS.has(sku):
+				pending_payment_skus[sku] = true
+				purchase_pending.emit(sku)
 			continue
 		if state != 1: # PURCHASED
 			continue
@@ -171,6 +175,7 @@ func _on_purchases_updated(purchases: Array) -> void:
 			push_warning("BillingManager: geçersiz SKU veya boş jeton reddedildi (%s)" % sku)
 			_finish_callback(sku, false)
 			continue
+		pending_payment_skus.erase(sku)
 		# Kalıcı jeton kontrolü: uygulama yeniden açılınca aynı alım iki kez işlenmez.
 		var already_processed: bool = (token != "" and (_processed_tokens.has(token) or (_backend != null and _backend.has_processed_token(token))))
 		if already_processed:
@@ -183,10 +188,25 @@ func _on_purchases_updated(purchases: Array) -> void:
 				_backend.acknowledge_purchase(token)
 			continue
 		# Premium zaten açıkken gelen bir alımı boşa consume etme!
-		if sku == SKU_PREMIUM_PASS and BattlePass.premium:
+		var is_pass := sku == SKU_PREMIUM_PASS
+		var receipts := BattlePass.purchase_receipts if is_pass else GameState.purchase_receipts
+		var receipt := token.sha256_text()
+		if is_pass and BattlePass.premium and not receipts.has(receipt):
 			push_warning("BillingManager: Premium zaten açık, alım consume edilmedi: " + token)
 			_finish_callback(sku, false)
 			continue
+		# Ödül ve makbuz aynı kayıt dosyasına yazılır. Kesintide Play aynı işlemi yeniden bildirir.
+		if not receipts.has(receipt):
+			_grant_entitlement_inner(sku)
+			receipts[receipt] = true
+		if is_pass:
+			BattlePass._save_now()
+			if not BattlePass.last_save_ok:
+				continue
+		else:
+			GameState.save_game_now()
+			if not GameState.last_save_ok:
+				continue
 		if token != "":
 			_processed_tokens[token] = true
 			if _backend != null:
@@ -197,12 +217,13 @@ func _on_purchases_updated(purchases: Array) -> void:
 		elif not bool(p.get("is_acknowledged", false)):
 			if _backend != null:
 				_backend.acknowledge_purchase(token)
-		_grant_entitlement(sku)
+		_upload_purchase_progress()
 		_finish_callback(sku, true)
 
 
 func _on_purchase_error(_code: int, _msg: String) -> void:
 	for sku in _pending_callbacks.keys():
+		pending_payment_skus.erase(sku)
 		_finish_callback(str(sku), false)
 
 
@@ -220,6 +241,10 @@ func _grant_entitlement(sku: String) -> void:
 	_grant_entitlement_inner(sku)
 	GameState.save_game_now()
 	BattlePass._save_now()
+	_upload_purchase_progress()
+
+
+func _upload_purchase_progress() -> void:
 	var cam: Node = get_node_or_null("/root/CloudAccountManager")
 	if cam != null and bool(cam.get("is_signed_in")) and not bool(cam.get("is_busy")):
 		cam.call("upload_progress_now")

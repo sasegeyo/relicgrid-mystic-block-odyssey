@@ -518,8 +518,6 @@ func _flush_queued_save() -> void:
 
 
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_APPLICATION_PAUSED and _admob_backend != null:
-		_admob_backend.on_app_paused()
 	if what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_WM_CLOSE_REQUEST or what == NOTIFICATION_EXIT_TREE or what == NOTIFICATION_PREDELETE:
 		if _writer != null:
 			_writer.join()

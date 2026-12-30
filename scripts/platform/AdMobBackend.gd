@@ -134,12 +134,6 @@ func _show_ad(kind: String, on_done: Callable) -> void:
 		_complete_once(false)
 
 
-func on_app_paused() -> void:
-	# Reklam gösterilirken uygulama arka plana atılırsa açık callback kilitli kalmasın.
-	if _active and not _done_called:
-		_complete_once(_reward_earned)
-
-
 func _on_reward_earned(_arg1: Variant = null, _arg2: Variant = null) -> void:
 	if not _active:
 		return
