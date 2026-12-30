@@ -7,6 +7,8 @@ var _main_vbox: VBoxContainer
 var _active_tab: int = 0 # Klandayken: 0=Üyeler, 1=Klan Ligi | Değilken: 0=Klanlar, 1=Klan Kur
 var _selected_palette: String = "jade"
 var _selected_rune: int = 0
+var _draft_name := ""
+var _leave_modal: Control
 var _name_input: LineEdit = null
 
 
@@ -23,7 +25,7 @@ func _ready() -> void:
 
 
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST and not is_instance_valid(_leave_modal):
 		AudioManager.play_sfx("ui_click")
 		ThemeManager.change_scene_smooth("res://scenes/MainMenu.tscn")
 
@@ -33,6 +35,7 @@ func _rebuild() -> void:
 	_bg_rect.color = td["bg_deep"]
 	_name_input = null
 	for ch in _main_vbox.get_children():
+		_main_vbox.remove_child(ch)
 		ch.queue_free()
 
 	# Üst Çubuk
@@ -79,20 +82,17 @@ func _build_member_view() -> void:
 	info_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	info_vb.add_theme_constant_override("separation", 2)
 	info_vb.alignment = BoxContainer.ALIGNMENT_CENTER
-	info_vb.add_child(ThemeManager.make_title(GameState.clan_name, 28, "gold_light", false))
-	info_vb.add_child(ThemeManager.make_label("%d üye  ·  Haftalık %d LP" % [GameState.get_clan_members().size(), total_pts], 16, "text_main"))
-	info_vb.add_child(ThemeManager.make_label("Senin katkın: %d LP" % GameState.clan_weekly_contribution, 15, "text_dim"))
+	var clan_title := ThemeManager.make_title(GameState.clan_name, 28, "gold_light", false)
+	clan_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	info_vb.add_child(clan_title)
+	info_vb.add_child(ThemeManager.make_label(ThemeManager.localize("%d üye  ·  Haftalık %d LP") % [GameState.get_clan_members().size(), total_pts], 16, "text_main"))
+	info_vb.add_child(ThemeManager.make_label(ThemeManager.localize("Senin katkın: %d LP") % GameState.clan_weekly_contribution, 15, "text_dim"))
 	hb.add_child(info_vb)
 
 	var leave_btn := ThemeManager.make_button("AYRIL", 14, "danger", 10)
 	leave_btn.custom_minimum_size = Vector2(82, 44)
 	leave_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	leave_btn.pressed.connect(func() -> void:
-		AudioManager.play_sfx("ui_click")
-		GameState.leave_clan()
-		_active_tab = 0
-		_rebuild()
-	)
+	leave_btn.pressed.connect(_confirm_leave)
 	hb.add_child(leave_btn)
 	head_card.add_child(hb)
 	_main_vbox.add_child(head_card)
@@ -101,51 +101,38 @@ func _build_member_view() -> void:
 	var chest_card := ThemeManager.make_card_panel(false, 14, 10)
 	var cvb := VBoxContainer.new()
 	cvb.add_theme_constant_override("separation", 8)
-	cvb.add_child(ThemeManager.make_label("HAFTALIK KLAN SANDIKLARI", 15, "gold_light", true))
-	var goals: Array = GameState.CLAN_CHEST_GOALS
-	var max_req: float = float(int(goals[goals.size() - 1]["pts"]))
-	var bar := Control.new()
-	bar.custom_minimum_size = Vector2(0, 74)
-	bar.draw.connect(func() -> void:
-		var tdd: Dictionary = ThemeManager.get_theme_data()
-		var w: float = bar.size.x - 40.0
-		var y: float = 54.0
-		var track := Rect2(Vector2(20, y - 8), Vector2(w, 16))
-		ClayArt.round_rect(bar, track, tdd["card_dark"], 8)
-		var ratio: float = clampf(float(total_pts) / maxf(1.0, max_req), 0.0, 1.0)
-		if ratio > 0.0:
-			ClayArt.round_rect(bar, Rect2(track.position, Vector2(maxf(16.0, w * ratio), 16)), Color("#86D39A"), 8)
-		for gi in range(goals.size()):
-			var gx: float = 20.0 + w * float(int(goals[gi]["pts"])) / max_req
-			var claimed_g: bool = GameState.is_clan_chest_claimed(gi)
-			ClayArt.chest(bar, Vector2(clampf(gx, 40.0, bar.size.x - 40.0), 26), 40.0, claimed_g, total_pts >= int(goals[gi]["pts"]) and not claimed_g)
-	)
-	cvb.add_child(bar)
-	var ch_row := HBoxContainer.new()
-	ch_row.add_theme_constant_override("separation", 10)
-	for i in range(GameState.CLAN_CHEST_GOALS.size()):
-		var g: Dictionary = GameState.CLAN_CHEST_GOALS[i]
-		var req: int = int(g["pts"])
-		var claimed: bool = GameState.is_clan_chest_claimed(i)
-		var ready: bool = GameState.can_claim_clan_chest(i)
-		var own_req: int = int(g.get("own", 0))
-		var variant: String = "emerald" if ready else "stone"
-		var b_txt: String = "ALINDI" if claimed else ("%s · +%d" % [str(g["label"]), int(g["coins"])])
-		if not claimed and total_pts >= req and GameState.clan_weekly_contribution < own_req:
-			b_txt = ThemeManager.localize("Katkın %d/%d") % [GameState.clan_weekly_contribution, own_req]
-		var cb := ThemeManager.make_button(b_txt, 15, variant, 12, "check" if claimed else "gift")
-		cb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		cb.custom_minimum_size = Vector2(0, 52)
+	cvb.add_child(ThemeManager.make_label("HAFTALIK KLAN SANDIKLARI", 19, "gold_light", true))
+	for i in GameState.CLAN_CHEST_GOALS.size():
+		var goal: Dictionary = GameState.CLAN_CHEST_GOALS[i]
+		var claimed := GameState.is_clan_chest_claimed(i)
+		var ready := GameState.can_claim_clan_chest(i)
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 12)
+		var details := VBoxContainer.new()
+		details.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var reward := "+%d" % int(goal.coins)
+		var bonus := str(goal.booster)
+		if bonus != "":
+			reward += "  +  " + ThemeManager.localize("Çekiç" if bonus == "hammer" else "Bomba")
+		details.add_child(ThemeManager.make_label(ThemeManager.localize("Klan %d/%d LP") % [mini(total_pts, goal.pts), goal.pts], 19, "text_main"))
+		var progress := ProgressBar.new()
+		progress.show_percentage = false
+		progress.custom_minimum_size.y = 10
+		var fill := StyleBoxFlat.new()
+		fill.bg_color = PieceLibrary.get_palette(GameState.clan_palette)["fill"]
+		fill.set_corner_radius_all(5)
+		progress.add_theme_stylebox_override("fill", fill)
+		progress.max_value = goal.pts
+		progress.value = total_pts
+		details.add_child(progress)
+		details.add_child(ThemeManager.make_label(ThemeManager.localize("Katkın %d/%d") % [mini(GameState.clan_weekly_contribution, goal.own), goal.own], 17, "text_dim"))
+		row.add_child(details)
+		var cb := ThemeManager.make_button("ALINDI" if claimed else reward, 17, "emerald" if ready else "stone", 12, "check" if claimed else "coin")
+		cb.custom_minimum_size = Vector2(185, 54)
 		cb.disabled = not ready
-		var cap_i: int = i
-		cb.pressed.connect(func() -> void:
-			var res: Dictionary = GameState.claim_clan_chest(cap_i)
-			if not res.is_empty():
-				AudioManager.play_purchase()
-				_rebuild()
-		)
-		ch_row.add_child(cb)
-	cvb.add_child(ch_row)
+		cb.pressed.connect(_claim_chest.bind(i))
+		row.add_child(cb)
+		cvb.add_child(row)
 	chest_card.add_child(cvb)
 	_main_vbox.add_child(chest_card)
 
@@ -181,6 +168,29 @@ func _build_member_view() -> void:
 	else:
 		for cl in GameState.get_top_clans_leaderboard():
 			list_vb.add_child(_make_clan_rank_row(cl))
+
+
+func _claim_chest(i: int) -> void:
+	if not GameState.claim_clan_chest(i).is_empty():
+		AudioManager.play_purchase()
+	_rebuild()
+
+
+func _confirm_leave() -> void:
+	if is_instance_valid(_leave_modal):
+		return
+	var modal := preload("res://scripts/NoticeModal.gd").new()
+	_leave_modal = modal
+	modal.title_text = "Klandan ayrıl?"
+	modal.body_lines = [GameState.clan_name]
+	modal.primary_text = "AYRIL"
+	modal.secondary_text = "VAZGEÇ"
+	modal.primary_pressed.connect(func() -> void:
+		GameState.leave_clan()
+		_active_tab = 0
+		_rebuild()
+	)
+	add_child(modal)
 
 
 func _build_browse_or_create_view() -> void:
@@ -220,42 +230,56 @@ func _build_browse_or_create_view() -> void:
 
 		_name_input = LineEdit.new()
 		_name_input.placeholder_text = ThemeManager.localize("Klan adını yaz")
+		_name_input.text = _draft_name
 		_name_input.max_length = 22
 		_name_input.custom_minimum_size = Vector2(0, 54)
 		_name_input.add_theme_font_size_override("font_size", 20)
 		vb.add_child(_name_input)
 
 		vb.add_child(ThemeManager.make_label("AMBLEM RENGİ", 15, "text_dim"))
-		var pal_row := HBoxContainer.new()
-		pal_row.add_theme_constant_override("separation", 8)
-		for p in ["jade", "amber", "amethyst", "ruby", "sapphire"]:
-			var pb := ThemeManager.make_button("", 16, "gold" if _selected_palette == p else "stone", 10)
-			pb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			pb.custom_minimum_size = Vector2(0, 54)
-			var cap_p: String = p
-			var ic := Control.new()
-			ic.set_anchors_preset(Control.PRESET_CENTER)
-			ic.custom_minimum_size = Vector2(32, 32)
-			ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			ic.draw.connect(func() -> void:
-				PieceLibrary.draw_relic_tile(ic, Rect2(Vector2.ZERO, Vector2(32, 32)), cap_p, _selected_rune, 1.0, 0.3)
+		var preview := Control.new()
+		preview.custom_minimum_size.y = 106
+		preview.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		preview.draw.connect(func() -> void:
+			ClayArt.shield(preview, preview.size * 0.5, 84, PieceLibrary.get_palette(_selected_palette)["fill"], _selected_rune)
+		)
+		vb.add_child(preview)
+		var colors := HBoxContainer.new()
+		var color_group := ButtonGroup.new()
+		for pal: String in ["jade", "amber", "amethyst", "ruby", "sapphire"]:
+			var swatch := ThemeManager.make_button("", 16, "stone", 10)
+			swatch.toggle_mode = true
+			swatch.button_group = color_group
+			swatch.button_pressed = pal == _selected_palette
+			swatch.custom_minimum_size.y = 54
+			swatch.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			swatch.draw.connect(func() -> void:
+				ClayArt.shield(swatch, swatch.size * 0.5, 34, PieceLibrary.get_palette(pal)["fill"], 0)
 			)
-			pb.add_child(ic)
-			pb.pressed.connect(func() -> void:
-				AudioManager.play_sfx("ui_click")
-				_selected_palette = cap_p
-				_rebuild()
+			swatch.pressed.connect(func() -> void:
+				_selected_palette = pal
+				preview.queue_redraw()
 			)
-			pal_row.add_child(pb)
-		vb.add_child(pal_row)
+			colors.add_child(swatch)
+		vb.add_child(colors)
+		var rune_btn := ThemeManager.make_button("Rünü değiştir", 18, "stone", 12)
+		rune_btn.pressed.connect(func() -> void:
+			_selected_rune = (_selected_rune + 1) % 6
+			preview.queue_redraw()
+		)
+		vb.add_child(rune_btn)
 
 		var create_btn := ThemeManager.make_button("KLANI KUR", 24, "emerald", 16, "check")
 		create_btn.custom_minimum_size = Vector2(0, 68)
+		create_btn.disabled = _draft_name.strip_edges().length() < 2
+		_name_input.text_changed.connect(func(value: String) -> void:
+			_draft_name = value
+			create_btn.disabled = value.strip_edges().length() < 2
+		)
 		create_btn.pressed.connect(func() -> void:
 			var cname: String = _name_input.text.strip_edges() if _name_input != null else ""
-			if cname.length() < 2:
-				cname = "Mistik Lonca"
 			if GameState.create_clan(cname, _selected_palette, _selected_rune):
+				_draft_name = ""
 				AudioManager.play_purchase()
 				_active_tab = 0
 				_rebuild()
@@ -284,7 +308,7 @@ func _make_joinable_clan_card(cl: Dictionary) -> PanelContainer:
 	vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	vb.add_theme_constant_override("separation", 2)
 	vb.add_child(ThemeManager.make_label("#%d  %s" % [int(cl["rank"]), ThemeManager.localize(str(cl["name"]))], 20, "text_main"))
-	vb.add_child(ThemeManager.make_label("%d LP  ·  %d/15 Üye" % [int(cl["points"]), int(cl["members"])], 14, "text_dim"))
+	vb.add_child(ThemeManager.make_label(ThemeManager.localize("%d LP  ·  %d/15 Üye") % [int(cl["points"]), int(cl["members"])], 14, "text_dim"))
 	hb.add_child(vb)
 
 	var join_btn := ThemeManager.make_button("KATIL", 17, "emerald", 12)

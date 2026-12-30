@@ -14,6 +14,8 @@ const EXACT: Dictionary = {
 		"COMBO x2!": "KOMBO x2!"
 	},
 	"en": {
+		"%d üye  ·  Haftalık %d LP": "%d members  ·  %d weekly LP", "Senin katkın: %d LP": "Your contribution: %d LP", "%d LP  ·  %d/15 Üye": "%d LP  ·  %d/15 members", "VAZGEÇ": "Cancel",
+		"Klandan ayrıl?": "Leave clan?", "Rünü değiştir": "Change rune", "Klan %d/%d LP": "Clan %d/%d LP",
 		"Ödeme bekleniyor": "Payment pending",
 		"PAZAR": "SHOP", "Pazar": "Shop", "GERİ": "BACK", "NO ADS": "NO ADS",
 		"Banner reklam yok": "No banner ads", "AKTİF": "ACTIVE", "VIP AÇ": "GET VIP",
