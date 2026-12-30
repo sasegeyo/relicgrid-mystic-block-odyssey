@@ -1,0 +1,56 @@
+extends SceneTree
+
+var failures := 0
+
+
+func _initialize() -> void:
+	run.call_deferred()
+
+
+func check(ok: bool, label: String) -> void:
+	if not ok:
+		failures += 1
+	print(("PASS: " if ok else "FAIL: ") + label)
+
+
+func run() -> void:
+	var gs := root.get_node("GameState")
+	gs.leave_clan()
+	var scene = load("res://scenes/ClanScene.tscn").instantiate()
+	root.add_child(scene)
+	scene._active_tab = 1
+	scene._rebuild()
+	await process_frame
+	var name_field: LineEdit = scene._name_input
+	var buttons: Array[Node] = scene.find_children("*", "Button", true, false)
+	var create: Button
+	var colors: Array[Button] = []
+	for button: Button in buttons:
+		if button.toggle_mode and button.button_group != null:
+			colors.append(button)
+		if button.text == root.get_node("ThemeManager").localize("KLANI KUR"):
+			create = button
+	check(create != null and create.disabled, "Kısa adla klan kurulamaz")
+	name_field.text = "Ay Taşı"
+	name_field.text_changed.emit(name_field.text)
+	colors[2].pressed.emit()
+	check(scene._name_input == name_field and name_field.text == "Ay Taşı" and not create.disabled, "Amblem seçiminde ad ve form korunur")
+	create.pressed.emit()
+	await process_frame
+	check(gs.clan_name == "Ay Taşı" and gs.clan_palette == "amethyst", "Seçilen amblem ve ad üyeliğe taşınır")
+	check(not gs.create_clan("Yeni") and not gs.join_preset_clan(gs.PRESET_CLANS[0].id), "Mevcut üyelik doğrudan değiştirilemez")
+	scene._confirm_leave()
+	scene._leave_modal._on_secondary()
+	await process_frame
+	check(gs.is_in_clan(), "Ayrılmayı iptal etmek üyeliği korur")
+	gs.clan_weekly_contribution = 8500
+	scene._rebuild()
+	await process_frame
+	check(not gs.claim_clan_chest(0).is_empty() and gs.claim_clan_chest(0).is_empty(), "Aynı sandık yalnızca bir kez alınır")
+	scene._confirm_leave()
+	scene._leave_modal._on_primary()
+	await process_frame
+	check(not gs.is_in_clan(), "Onayla ayrılınca klan listesine dönülür")
+	scene.queue_free()
+	await process_frame
+	quit(1 if failures else 0)

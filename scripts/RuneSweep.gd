@@ -70,8 +70,35 @@ func _draw() -> void:
 		if head != tail:
 			draw_line(tail, head, Color(_tint, alpha * 0.35), _unit * 0.18, true)
 			draw_line(tail, head, Color(1, 0.95, 0.70, alpha), _unit * 0.05, true)
+		# Dalga her hücreyi geçerken mühür kısa süreliğine iki yüzeye ayrılır.
+		# Yalnızca dalga ucuna komşu hücreler çizilir; parçacık düğümü oluşmaz.
+		var axis := (end - start).normalized()
+		var side := axis.orthogonal()
+		var front := _elapsed * 36.0
+		var first_cell := maxi(1, ceili(front - 3.0))
+		var last_cell := mini(floori(length / _unit + 0.001), floori(front))
+		for cell_index in range(first_cell, last_cell + 1):
+			var phase := clampf((front - cell_index) / 3.0, 0.0, 1.0)
+			if phase >= 0.99:
+				continue
+			var center := start + axis * (cell_index * _unit)
+			var radius := (1.0 - phase) * _unit * 0.24
+			for wing in [-1, 1]:
+				var flank := side * float(wing)
+				var facet := center + flank * (_unit * 0.31 * phase)
+				draw_colored_polygon(PackedVector2Array([facet - axis * radius, facet + flank * radius, facet + axis * radius]), Color(_tint.lightened(0.42), alpha * (1.0 - phase)))
 		if _consecutive and head.distance_to(start) > _unit * 0.6:
 			var echo := head.move_toward(start, _unit * 0.6)
 			draw_mark(self, echo, _unit * 0.11, alpha * 0.72)
+		# Mühür çizgi ucuna ulaşınca iki kristal kıymığı yana açılır.
+		var arrival := length / (_unit * 36.0)
+		var burst := (_elapsed - arrival) / 0.13
+		if burst > 0.0 and burst < 1.0:
+			var shard_color := Color(_tint, (1.0 - burst) * alpha)
+			for sign_dir in [-1.0, 1.0]:
+				var direction := side * float(sign_dir)
+				var tip := end + direction * _unit * (0.12 + 0.40 * burst)
+				draw_line(tip, tip - direction * _unit * 0.18, shard_color, _unit * 0.07, true)
+			draw_arc(end, _unit * (0.16 + 0.28 * burst), 0.0, TAU, 16, shard_color, 2.0, true)
 		draw_circle(head, _unit * 0.29, Color(_tint, alpha * 0.26))
 		draw_mark(self, head, _unit * (0.16 + 0.09 * t), alpha)

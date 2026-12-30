@@ -1426,6 +1426,8 @@ func is_in_clan() -> bool:
 
 
 func create_clan(new_name: String, pal: String = "jade", rune: int = 0) -> bool:
+	if is_in_clan():
+		return false
 	var clean: String = new_name.strip_edges()
 	if clean.length() < 2:
 		return false
@@ -1444,6 +1446,8 @@ func create_clan(new_name: String, pal: String = "jade", rune: int = 0) -> bool:
 
 
 func join_preset_clan(cid: String) -> bool:
+	if is_in_clan():
+		return false
 	for c in PRESET_CLANS:
 		if str(c["id"]) == cid:
 			_sync_calendar_states()
@@ -1536,6 +1540,7 @@ func can_claim_clan_chest(tier_idx: int) -> bool:
 
 
 func claim_clan_chest(tier_idx: int) -> Dictionary:
+	_sync_calendar_states()
 	if not is_in_clan() or tier_idx < 0 or tier_idx >= CLAN_CHEST_GOALS.size():
 		return {}
 	if is_clan_chest_claimed(tier_idx):
