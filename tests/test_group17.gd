@@ -171,6 +171,8 @@ func _run() -> void:
 	_assert(int(lb_none.get("count", 0)) == 0 and str(lb_none.get("text", "")) == "", "Normal durumda Lig rozeti kapalı")
 
 	# Klan sekmesi: alınabilir sandık varken sayı rozeti
+	gs.best_normal_endless = gs.CLAN_CREATE_MIN_RECORD
+	gs.coins = maxi(gs.coins, gs.CLAN_CREATE_MIN_COINS)
 	gs.create_clan("Test Klan")
 	gs.clan_claimed_chests.clear()
 	gs.clan_weekly_contribution = 50000

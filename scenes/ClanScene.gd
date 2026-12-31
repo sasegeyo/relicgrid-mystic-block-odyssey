@@ -2,6 +2,7 @@ extends Control
 ## Klan Sistemi Ekranı: Klan kurma, katılma, üye sıralaması, haftalık klan sandıkları ve Klan Ligi.
 ## TODO: Klan verileri ve üye puanları şu an yerel simülasyondur — ileride sunucuya taşınacak.
 
+var _coin_label: Label
 var _bg_rect: ColorRect
 var _main_vbox: VBoxContainer
 var _active_tab: int = 0 # Klandayken: 0=Üyeler, 1=Klan Ligi | Değilken: 0=Klanlar, 1=Klan Kur
@@ -22,6 +23,11 @@ func _ready() -> void:
 	ThemeManager.apply_safe_area_margins($SafeMargin)
 	_main_vbox.add_theme_constant_override("separation", 14)
 	_rebuild()
+	GameState.state_updated.connect(_refresh_coin_balance)
+
+
+func _refresh_coin_balance() -> void:
+	_coin_label.text = str(GameState.coins)
 
 
 func _notification(what: int) -> void:
@@ -51,6 +57,7 @@ func _rebuild() -> void:
 	top_bar.add_child(title_lbl)
 
 	var coin_pill: Dictionary = ThemeManager.make_coin_pill(GameState.coins, 22)
+	_coin_label = coin_pill["label"]
 	top_bar.add_child(coin_pill["panel"])
 	_main_vbox.add_child(top_bar)
 
@@ -228,6 +235,11 @@ func _build_browse_or_create_view() -> void:
 		vb.add_theme_constant_override("separation", 14)
 		vb.add_child(ThemeManager.make_label("YENİ KLAN KUR (ÜCRETSİZ)", 22, "gold_light", true))
 
+		var record_label := ThemeManager.make_label("", 18, "text_main")
+		var coins_label := ThemeManager.make_label("", 18, "text_main")
+		vb.add_child(record_label)
+		vb.add_child(coins_label)
+
 		_name_input = LineEdit.new()
 		_name_input.placeholder_text = ThemeManager.localize("Klan adını yaz")
 		_name_input.text = _draft_name
@@ -271,10 +283,17 @@ func _build_browse_or_create_view() -> void:
 
 		var create_btn := ThemeManager.make_button("KLANI KUR", 24, "emerald", 16, "check")
 		create_btn.custom_minimum_size = Vector2(0, 68)
-		create_btn.disabled = _draft_name.strip_edges().length() < 2
+		var refresh := func() -> void:
+			var record := GameState.clan_creation_record()
+			record_label.text = _requirement_text("Sonsuz rekoru", record, GameState.CLAN_CREATE_MIN_RECORD)
+			coins_label.text = _requirement_text("Altın bakiyesi", GameState.coins, GameState.CLAN_CREATE_MIN_COINS)
+			create_btn.disabled = _draft_name.strip_edges().length() < 2 or not GameState.meets_clan_creation_requirements()
+		refresh.call()
+		GameState.state_updated.connect(refresh)
+		create_btn.tree_exiting.connect(func() -> void: GameState.state_updated.disconnect(refresh))
 		_name_input.text_changed.connect(func(value: String) -> void:
 			_draft_name = value
-			create_btn.disabled = value.strip_edges().length() < 2
+			refresh.call()
 		)
 		create_btn.pressed.connect(func() -> void:
 			var cname: String = _name_input.text.strip_edges() if _name_input != null else ""
@@ -287,6 +306,11 @@ func _build_browse_or_create_view() -> void:
 		vb.add_child(create_btn)
 		card.add_child(vb)
 		_main_vbox.add_child(card)
+
+
+func _requirement_text(label: String, current: int, required: int) -> String:
+	var status := "✓" if current >= required else ThemeManager.localize("%d eksik") % (required - current)
+	return "%s  %d / %d  ·  %s" % [ThemeManager.localize(label), current, required, status]
 
 
 func _make_joinable_clan_card(cl: Dictionary) -> PanelContainer:
