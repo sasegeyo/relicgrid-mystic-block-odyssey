@@ -1,4 +1,5 @@
 extends Control
+const RelicHall := preload("res://scripts/RelicHall.gd")
 ## Klan Sistemi Ekranı: Klan kurma, katılma, üye sıralaması, haftalık klan sandıkları ve Klan Ligi.
 ## TODO: Klan verileri ve üye puanları şu an yerel simülasyondur — ileride sunucuya taşınacak.
 
@@ -71,7 +72,6 @@ func _build_member_view() -> void:
 	var total_pts: int = GameState.get_clan_total_weekly_points()
 
 	# Klan Özet Kartı
-	var head_card := ThemeManager.make_card_panel(false, 16, 14)
 	var hb := HBoxContainer.new()
 	hb.add_theme_constant_override("separation", 14)
 
@@ -89,11 +89,11 @@ func _build_member_view() -> void:
 	info_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	info_vb.add_theme_constant_override("separation", 2)
 	info_vb.alignment = BoxContainer.ALIGNMENT_CENTER
-	var clan_title := ThemeManager.make_title(GameState.clan_name, 28, "gold_light", false)
+	var clan_title := ThemeManager.make_title(GameState.clan_name, 34, Color("#FFF1C9"), false)
 	clan_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	info_vb.add_child(clan_title)
-	info_vb.add_child(ThemeManager.make_label(ThemeManager.localize("%d üye  ·  Haftalık %d LP") % [GameState.get_clan_members().size(), total_pts], 16, "text_main"))
-	info_vb.add_child(ThemeManager.make_label(ThemeManager.localize("Senin katkın: %d LP") % GameState.clan_weekly_contribution, 15, "text_dim"))
+	info_vb.add_child(ThemeManager.make_label(ThemeManager.localize("%d üye  ·  Haftalık %d LP") % [GameState.get_clan_members().size(), total_pts], 18, Color("#E2F1ED")))
+	info_vb.add_child(ThemeManager.make_label(ThemeManager.localize("Senin katkın: %d LP") % GameState.clan_weekly_contribution, 17, Color("#F2DB9E")))
 	hb.add_child(info_vb)
 
 	var leave_btn := ThemeManager.make_button("AYRIL", 14, "danger", 10)
@@ -101,8 +101,7 @@ func _build_member_view() -> void:
 	leave_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	leave_btn.pressed.connect(_confirm_leave)
 	hb.add_child(leave_btn)
-	head_card.add_child(hb)
-	_main_vbox.add_child(head_card)
+	_main_vbox.add_child(RelicHall.make(RelicHall.Hall.GUILD, 188, hb))
 
 	# Haftalık Klan Sandıkları
 	var chest_card := ThemeManager.make_card_panel(false, 14, 10)
@@ -201,6 +200,8 @@ func _confirm_leave() -> void:
 
 
 func _build_browse_or_create_view() -> void:
+	var heading := ThemeManager.make_title("KLANI KUR" if _active_tab == 1 else "KLANLARA KATIL", 32, Color("#FFF0C2"), false)
+	_main_vbox.add_child(RelicHall.make(RelicHall.Hall.GUILD, 142, heading))
 	var tabs := HBoxContainer.new()
 	tabs.add_theme_constant_override("separation", 10)
 	for ti in [[0, "KLANLARA KATIL"], [1, "KLAN KUR"]]:
@@ -233,7 +234,7 @@ func _build_browse_or_create_view() -> void:
 		var card := ThemeManager.make_card_panel(true, 18, 18)
 		var vb := VBoxContainer.new()
 		vb.add_theme_constant_override("separation", 14)
-		vb.add_child(ThemeManager.make_label("YENİ KLAN KUR (ÜCRETSİZ)", 22, "gold_light", true))
+		vb.add_child(ThemeManager.make_label(ThemeManager.localize("Kuruluş ücreti: %d altın") % GameState.CLAN_CREATE_MIN_COINS, 22, "gold_light", true))
 
 		var record_label := ThemeManager.make_label("", 18, "text_main")
 		var coins_label := ThemeManager.make_label("", 18, "text_main")

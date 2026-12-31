@@ -1,4 +1,5 @@
 extends Control
+const RelicHall := preload("res://scripts/RelicHall.gd")
 ## Lig ekranı (hamur tasarım): lig madalyası başlığı, ilk 3 için podyum,
 ## yükselme / düşme bölgeleri renkli bantlarla, tombul satırlar ve büyük OYNA butonu.
 ## TODO: Lig sıralamaları şu an yerel simülasyon rakipleri kullanır — ileride sunucuya taşınacak.
@@ -95,7 +96,7 @@ func _build_ui() -> void:
 	# Madalya başlığı: lig adı, sıra, puan
 	var head := HBoxContainer.new()
 	head.add_theme_constant_override("separation", 14)
-	head.alignment = BoxContainer.ALIGNMENT_CENTER
+	head.alignment = BoxContainer.ALIGNMENT_BEGIN
 	_medal = Control.new()
 	_medal.custom_minimum_size = Vector2(76, 76)
 	_medal.draw.connect(func() -> void: ClayArt.medal(_medal, Vector2(38, 36), 32.0, _medal_col))
@@ -103,17 +104,17 @@ func _build_ui() -> void:
 	var head_vb := VBoxContainer.new()
 	head_vb.add_theme_constant_override("separation", 0)
 	head_vb.alignment = BoxContainer.ALIGNMENT_CENTER
-	_league_lbl = ThemeManager.make_label("", 15, "text_dim")
+	_league_lbl = ThemeManager.make_label("", 17, Color("#F1D89A"))
 	head_vb.add_child(_league_lbl)
-	_rank_lbl = ThemeManager.make_title("", 30, "gold_light", false)
+	_rank_lbl = ThemeManager.make_title("", 38, Color("#FFF2D3"), false)
 	head_vb.add_child(_rank_lbl)
-	_pts_lbl = ThemeManager.make_label("", 18, "text_main")
+	_pts_lbl = ThemeManager.make_label("", 20, Color("#E1F0EF"))
 	head_vb.add_child(_pts_lbl)
 	if GameState.player_title != "":
 		var title_chip := ThemeManager.make_label("✦ %s" % ThemeManager.localize(GameState.player_title), 15, "accent_secondary")
 		head_vb.add_child(title_chip)
 	head.add_child(head_vb)
-	main_vbox.add_child(head)
+	main_vbox.add_child(RelicHall.make(RelicHall.Hall.ARENA, 178, head))
 
 	# Lig sekmeleri (sadece haftalık): küçük renkli çipler
 	_tier_tabs_row = HBoxContainer.new()
@@ -425,9 +426,11 @@ func _draw_podium() -> void:
 		var x0: float = slot * col_w + 8.0
 		var w: float = col_w - 16.0
 		var step := Rect2(Vector2(x0, sz.y - h - 8.0), Vector2(w, h))
-		ClayArt.puffy(_podium, step, colors[idx], 18.0, 7.0)
-		_podium.draw_string(font, Vector2(x0, step.position.y + h * 0.5 + 6.0), str(idx + 1), HORIZONTAL_ALIGNMENT_CENTER, w, 34, colors[idx].darkened(0.45))
-		_podium.draw_string(body_font, Vector2(x0, step.position.y + h - 10.0), "%d" % int(e["points"]), HORIZONTAL_ALIGNMENT_CENTER, w, 17, colors[idx].darkened(0.55))
+		ClayArt.round_rect(_podium, step, colors[idx].darkened(0.72), 9.0)
+		_podium.draw_line(step.position + Vector2(9, 2), Vector2(step.end.x - 9, step.position.y + 2), colors[idx], 3.0)
+		_podium.draw_line(step.position + Vector2(9, 8), Vector2(step.end.x - 9, step.position.y + 8), colors[idx].darkened(0.45), 1.0)
+		_podium.draw_string(font, Vector2(x0, step.position.y + h * 0.5 + 6.0), str(idx + 1), HORIZONTAL_ALIGNMENT_CENTER, w, 34, colors[idx].lightened(0.22))
+		_podium.draw_string(body_font, Vector2(x0, step.position.y + h - 10.0), "%d" % int(e["points"]), HORIZONTAL_ALIGNMENT_CENTER, w, 17, Color("#EFE6D0"))
 		var av_r: float = 30.0 if idx == 0 else 25.0
 		var av_c := Vector2(x0 + w * 0.5, step.position.y - av_r * 1.35)
 		ClayArt.avatar(_podium, av_c, av_r, int(e.get("badge_seed", 1)), idx == 0)

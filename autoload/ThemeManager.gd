@@ -15,24 +15,24 @@ const THEMES: Dictionary = {
 		"is_light": true,
 		"clay": true,
 		"shadow_a": 0.12,
-		"bg_deep": Color("#F8E7D2"),
-		"card_bg": Color("#FFF4E6"),
-		"card_dark": Color("#F0D9BD"),
-		"border_gold": Color("#F0A93B"),
-		"gold_light": Color("#C4622D"),
-		"border_stone": Color("#E8CFAF"),
-		"text_main": Color("#5A3B2E"),
-		"text_dim": Color("#9C7F6C"),
+		"bg_deep": Color("#F1EFE7"),
+		"card_bg": Color("#FFFEF8"),
+		"card_dark": Color("#DDDCD2"),
+		"border_gold": Color("#AB813B"),
+		"gold_light": Color("#785321"),
+		"border_stone": Color("#D3D4C8"),
+		"text_main": Color("#172E2B"),
+		"text_dim": Color("#586961"),
 		"cell_a": Color("#F6E3CB"),
 		"cell_b": Color("#F6E3CB"),
 		"cell_stroke": Color("#E5CBA9"),
 		"void_hole": Color("#EBD4B6"),
 		"accent_secondary": Color("#3F9A5B"),
 		"variants": {
-			"emerald": [Color("#9FDDB0"), Color("#6DBF84"), Color("#1F5E33")],
-			"purple": [Color("#C7B0F0"), Color("#9F82DB"), Color("#3E2A78")],
-			"amber_solid": [Color("#F9C85A"), Color("#E3A53A"), Color("#6A3F0A")],
-			"danger": [Color("#F49A9A"), Color("#DB7474"), Color("#6E1F1F")]
+			"emerald": [Color("#226354"), Color("#3D846D"), Color("#FFFFFF")],
+			"purple": [Color("#DAE5E1"), Color("#9BB7AC"), Color("#173D35")],
+			"amber_solid": [Color("#EAD3A0"), Color("#BE9B55"), Color("#4B3819")],
+			"danger": [Color("#EEDDD4"), Color("#CD9B86"), Color("#633A2F")]
 		}
 	},
 	"pastel_dark": {
@@ -42,22 +42,22 @@ const THEMES: Dictionary = {
 		"is_light": false,
 		"clay": true,
 		"shadow_a": 0.35,
-		"bg_deep": Color("#2A2230"),
-		"card_bg": Color("#3A3042"),
-		"card_dark": Color("#322938"),
+		"bg_deep": Color("#101D22"),
+		"card_bg": Color("#1B2C31"),
+		"card_dark": Color("#14242A"),
 		"border_gold": Color("#F0B357"),
 		"gold_light": Color("#FFD58A"),
-		"border_stone": Color("#4B3F55"),
+		"border_stone": Color("#33454B"),
 		"text_main": Color("#F6ECE4"),
-		"text_dim": Color("#B7A6B8"),
+		"text_dim": Color("#A8B9B5"),
 		"cell_a": Color("#3E3447"),
 		"cell_b": Color("#3E3447"),
-		"cell_stroke": Color("#4B3F55"),
+		"cell_stroke": Color("#33454B"),
 		"void_hole": Color("#221B27"),
 		"accent_secondary": Color("#8FD9A6"),
 		"variants": {
-			"emerald": [Color("#3F6E52"), Color("#86D39A"), Color("#EAFBEF")],
-			"purple": [Color("#54447A"), Color("#B08DE6"), Color("#F1EBFF")],
+			"emerald": [Color("#286557"), Color("#86D39A"), Color("#EAFBEF")],
+			"purple": [Color("#30404D"), Color("#859AA8"), Color("#F1EBFF")],
 			"amber_solid": [Color("#7A5A22"), Color("#F6CB47"), Color("#FFF3D6")],
 			"danger": [Color("#7A3A42"), Color("#F08A97"), Color("#FFE6E9")]
 		}
@@ -1214,7 +1214,7 @@ func make_card_style(
 	sb.border_width_left = 2
 	sb.border_width_top = 2
 	sb.border_width_right = 2
-	sb.border_width_bottom = 6
+	sb.border_width_bottom = 2
 	sb.set_corner_radius_all(corner_radius)
 	# Hamur temasında sıradan kartlar tombul: yan çizgi yok, altta kendi renginin koyusu
 	if bool(td.get("clay", false)) and use_border == td["border_stone"]:
@@ -1222,10 +1222,10 @@ func make_card_style(
 		sb.border_width_left = 0
 		sb.border_width_top = 0
 		sb.border_width_right = 0
-		sb.set_corner_radius_all(maxi(corner_radius, 20))
+		sb.set_corner_radius_all(corner_radius)
 	sb.shadow_color = Color(0, 0, 0, float(td.get("shadow_a", 0.42)))
-	sb.shadow_size = 6
-	sb.shadow_offset = Vector2(0, 4)
+	sb.shadow_size = 3
+	sb.shadow_offset = Vector2(0, 2)
 	sb.content_margin_left = pad_h
 	sb.content_margin_right = pad_h
 	sb.content_margin_top = pad_v
