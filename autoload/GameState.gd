@@ -1445,13 +1445,14 @@ func create_clan(new_name: String, pal: String = "jade", rune: int = 0) -> bool:
 	if clean.length() > 22:
 		clean = clean.substr(0, 22)
 	_sync_calendar_states()
+	coins -= CLAN_CREATE_MIN_COINS
 	clan_id = "custom"
 	clan_name = clean
 	clan_palette = pal
 	clan_rune = posmod(rune, 6)
 	clan_weekly_key = get_current_week_id()
 	clan_weekly_contribution = maxi(clan_weekly_contribution, weekly_points)
-	save_game()
+	save_game_now()
 	state_updated.emit()
 	return true
 

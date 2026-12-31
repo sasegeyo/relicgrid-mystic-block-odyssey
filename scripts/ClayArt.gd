@@ -252,26 +252,18 @@ static func circle_style(col: Color, size_px: float) -> StyleBoxFlat:
 
 ## Klan amblemi: hamur kalkan + ortada kabartma rün.
 static func shield(canvas: CanvasItem, center: Vector2, s: float, col: Color, rune_id: int) -> void:
-	var pts := PackedVector2Array()
-	var w: float = s * 0.5
-	var top: float = center.y - s * 0.55
-	pts.append(Vector2(center.x - w, top + s * 0.08))
-	pts.append(Vector2(center.x - w * 0.5, top))
-	pts.append(Vector2(center.x + w * 0.5, top))
-	pts.append(Vector2(center.x + w, top + s * 0.08))
-	pts.append(Vector2(center.x + w, center.y + s * 0.05))
-	for i in range(9):
-		var a: float = float(i) / 8.0 * PI
-		pts.append(Vector2(center.x + cos(a) * w, center.y + s * 0.05 + sin(a) * s * 0.5))
-	var shadow := PackedVector2Array()
-	var inner := PackedVector2Array()
-	for p in pts:
-		shadow.append(p + Vector2(0, s * 0.06))
-		inner.append(center + (p - center) * 0.78)
-	canvas.draw_colored_polygon(shadow, col.darkened(0.25))
-	canvas.draw_colored_polygon(pts, col)
-	canvas.draw_colored_polygon(inner, col.lightened(0.14))
-	PieceLibrary.draw_rune_glyph(canvas, center + Vector2(0, s * 0.03), s * 0.2, rune_id, col.darkened(0.35))
+	var outline := PackedVector2Array()
+	for vertex: Vector2 in [Vector2(0, -0.56), Vector2(0.46, -0.37), Vector2(0.39, 0.18), Vector2(0, 0.56), Vector2(-0.39, 0.18), Vector2(-0.46, -0.37)]:
+		outline.append(center + vertex * s)
+	var enamel := PackedVector2Array()
+	for point in outline:
+		enamel.append(center.lerp(point, 0.86))
+	canvas.draw_colored_polygon(outline, Color("#DEBA71"))
+	canvas.draw_colored_polygon(enamel, col.darkened(0.46))
+	canvas.draw_colored_polygon(PackedVector2Array([enamel[0], enamel[1], enamel[2], center]), col.darkened(0.13))
+	canvas.draw_colored_polygon(PackedVector2Array([enamel[3], enamel[4], enamel[5], center]), col.darkened(0.32))
+	canvas.draw_line(enamel[5], enamel[0], Color("#FFE3A4"), maxf(1, s * 0.024), true)
+	PieceLibrary.draw_rune_glyph(canvas, center, s * 0.23, rune_id, Color("#FFF0BD"))
 
 
 ## Tombul liste satırı: sıra rozeti, figür (ya da amblem), isim, puan hapı.

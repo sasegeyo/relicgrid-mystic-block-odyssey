@@ -35,23 +35,25 @@ func run() -> void:
 	name_field.text_changed.emit(name_field.text)
 	gs.best_normal_endless = gs.CLAN_CREATE_MIN_RECORD - 1
 	gs.best_special_endless = 0
-	gs.coins = gs.CLAN_CREATE_MIN_COINS
+	gs.coins = gs.CLAN_CREATE_MIN_COINS + 1750
 	gs.state_updated.emit()
 	check(create.disabled and not gs.create_clan("Ay Taşı"), "Rekor eşiğinin bir puan altında kurulum engellenir")
 	gs.best_special_endless = gs.CLAN_CREATE_MIN_RECORD
-	gs.coins -= 1
+	gs.coins = gs.CLAN_CREATE_MIN_COINS - 1
 	gs.state_updated.emit()
 	check(scene._coin_label.text == str(gs.coins), "Altın göstergesi güncel bakiye ile eşleşir")
 	check(create.disabled and not gs.create_clan("Ay Taşı"), "Altın eşiğinin bir altında kurulum engellenir")
-	gs.coins += 1
+	gs.coins = gs.CLAN_CREATE_MIN_COINS + 1750
 	gs.state_updated.emit()
 	colors[2].pressed.emit()
 	check(scene._name_input == name_field and name_field.text == "Ay Taşı" and not create.disabled, "Amblem seçiminde ad ve form korunur")
 	create.pressed.emit()
 	await process_frame
-	check(gs.coins == gs.CLAN_CREATE_MIN_COINS, "Klan kurmak bakiyeden altın düşmez")
+	check(gs.coins == 1750, "Klan kurulurken 3000 altın bir kez alınır")
 	check(gs.clan_name == "Ay Taşı" and gs.clan_palette == "amethyst", "Seçilen amblem ve ad üyeliğe taşınır")
 	check(not gs.create_clan("Yeni") and not gs.join_preset_clan(gs.PRESET_CLANS[0].id), "Mevcut üyelik doğrudan değiştirilemez")
+	gs.load_save()
+	check(gs.is_in_clan() and gs.coins == 1750, "Kayıt yeniden yüklenince ücret ve üyelik korunur")
 	scene._confirm_leave()
 	scene._leave_modal._on_secondary()
 	await process_frame

@@ -1,4 +1,5 @@
 extends Control
+const RelicHall := preload("res://scripts/RelicHall.gd")
 ## Ana Menü: Tok ve sade arayüz, Pazar & Altın barı, 7 günlük rün şeridi
 ## ve son oynanan moda hızlı erişim.
 
@@ -18,7 +19,6 @@ var _time_acc: float = 0.0
 var _redraw_acc: float = 0.0
 var _dust_particles: CPUParticles2D = null
 var _backdrop_canvas: Control
-var _endless_orb: Control
 var _mosaic_strip: Control
 var _selected_mode: int = -1
 var _selected_stage: int = 1
@@ -201,8 +201,6 @@ func _process(delta: float) -> void:
 	_redraw_acc = 0.0
 	if _backdrop_canvas != null:
 		_backdrop_canvas.queue_redraw()
-	if _endless_orb != null and is_instance_valid(_endless_orb):
-		_endless_orb.queue_redraw()
 	if _mosaic_strip != null and is_instance_valid(_mosaic_strip):
 		_mosaic_strip.queue_redraw()
 
@@ -289,45 +287,11 @@ func _rebuild_menu() -> void:
 	hero_vb.alignment = BoxContainer.ALIGNMENT_CENTER
 	hero_vb.add_theme_constant_override("separation", 10)
 
-	var orb_center := CenterContainer.new()
-	orb_center.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-
-	_endless_orb = Control.new()
-	_endless_orb.custom_minimum_size = Vector2(190, 170)
-	_endless_orb.draw.connect(func() -> void:
-		var c: Vector2 = _endless_orb.size * 0.5 + Vector2(0, sin(_time_acc * 1.6) * 4.0)
-		var tdl: Dictionary = ThemeManager.get_theme_data()
-		var tray := Rect2(c - Vector2(78, 72), Vector2(156, 150))
-		ClayArt.puffy(_endless_orb, tray, tdl["card_dark"], 30.0, 9.0)
-		var pals: Array = ["ruby", "", "amber", "jade", "sapphire", "", "amethyst", "jade", "amber"]
-		var cell: float = 42.0
-		var gap: float = 6.0
-		var start: Vector2 = c - Vector2(cell * 1.5 + gap, cell * 1.5 + gap) - Vector2(0, 4)
-		for k in range(9):
-			var r := Rect2(start + Vector2(float(k % 3) * (cell + gap), float(k / 3) * (cell + gap)), Vector2(cell, cell))
-			if str(pals[k]) == "":
-				ClayArt.round_rect(_endless_orb, r.grow(-2.0), tdl["cell_stroke"], 11.0)
-			else:
-				PieceLibrary.draw_relic_tile(_endless_orb, r, str(pals[k]), k, 1.0, 0.0)
-	)
-	orb_center.add_child(_endless_orb)
-	hero_vb.add_child(orb_center)
-	var ribbon := Control.new()
-	ribbon.custom_minimum_size = Vector2(0, 96)
-	var ribbon_col: Color = ThemeManager.variant_bg("danger", Color("#F0857A"))
-	ribbon.draw.connect(func() -> void:
-		var rw: float = minf(ribbon.size.x, 520.0)
-		var rr := Rect2(Vector2((ribbon.size.x - rw) * 0.5, 8), Vector2(rw, 76))
-		ClayArt.puffy(ribbon, rr, ribbon_col, 38.0, 9.0)
-	)
-	var title_lbl := ThemeManager.make_title("RelicGrid", 60, Color("#FFFFFF"))
-	title_lbl.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	title_lbl.offset_bottom = -6
-	title_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	title_lbl.add_theme_color_override("font_outline_color", ribbon_col.darkened(0.45))
-	title_lbl.add_theme_constant_override("outline_size", 10)
-	ribbon.add_child(title_lbl)
-	hero_vb.add_child(ribbon)
+	var title_lbl := ThemeManager.make_title("RelicGrid", 54, Color("#FFF0C2"), false)
+	title_lbl.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+	title_lbl.add_theme_color_override("font_outline_color", Color("#102421"))
+	title_lbl.add_theme_constant_override("outline_size", 7)
+	hero_vb.add_child(RelicHall.make(RelicHall.Hall.SANCTUARY, 280, title_lbl))
 
 	# Rekor rozeti
 	var best_val: int = maxi(GameState.best_normal_endless, GameState.best_special_endless)
@@ -352,7 +316,7 @@ func _rebuild_menu() -> void:
 	var action_vb := VBoxContainer.new()
 	action_vb.add_theme_constant_override("separation", 14)
 
-	var play := ThemeManager.make_button("OYNA", 42, "danger", 32, "play")
+	var play := ThemeManager.make_button("OYNA", 42, "emerald", 32, "play")
 	play.custom_minimum_size = Vector2(0, 116)
 	play.pressed.connect(func() -> void:
 		AudioManager.play_pickup()
