@@ -61,6 +61,9 @@ const LEAGUE_WEEK_REWARDS: Array = [
 	{"max_rank": 99, "coins": 5},
 ]
 
+const CLAN_CREATE_MIN_RECORD := 100_000
+const CLAN_CREATE_MIN_COINS := 3_000
+
 const CLAN_CHEST_GOALS: Array = [
 	{"pts": 3000, "own": 300, "coins": 10, "booster": "", "label": "3K"},
 	{"pts": 8000, "own": 800, "coins": 25, "booster": "hammer", "label": "8K"},
@@ -1425,8 +1428,16 @@ func is_in_clan() -> bool:
 	return clan_id != "" and clan_name != ""
 
 
+func clan_creation_record() -> int:
+	return maxi(best_normal_endless, best_special_endless)
+
+
+func meets_clan_creation_requirements() -> bool:
+	return clan_creation_record() >= CLAN_CREATE_MIN_RECORD and coins >= CLAN_CREATE_MIN_COINS
+
+
 func create_clan(new_name: String, pal: String = "jade", rune: int = 0) -> bool:
-	if is_in_clan():
+	if is_in_clan() or not meets_clan_creation_requirements():
 		return false
 	var clean: String = new_name.strip_edges()
 	if clean.length() < 2:

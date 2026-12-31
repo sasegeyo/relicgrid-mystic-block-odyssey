@@ -14,6 +14,7 @@ const EXACT: Dictionary = {
 		"COMBO x2!": "KOMBO x2!"
 	},
 	"en": {
+		"Sonsuz rekoru": "Endless high score", "Altın bakiyesi": "Gold balance", "%d eksik": "%d more needed",
 		"%d üye  ·  Haftalık %d LP": "%d members  ·  %d weekly LP", "Senin katkın: %d LP": "Your contribution: %d LP", "%d LP  ·  %d/15 Üye": "%d LP  ·  %d/15 members", "VAZGEÇ": "Cancel",
 		"Klandan ayrıl?": "Leave clan?", "Rünü değiştir": "Change rune", "Klan %d/%d LP": "Clan %d/%d LP",
 		"Ödeme bekleniyor": "Payment pending",

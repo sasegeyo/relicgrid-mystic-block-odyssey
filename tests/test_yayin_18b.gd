@@ -56,6 +56,8 @@ func _run() -> void:
 	if am:
 		am.set_consent(true)
 	gs.first_launch_done = true
+	gs.best_normal_endless = gs.CLAN_CREATE_MIN_RECORD
+	gs.coins = maxi(gs.coins, gs.CLAN_CREATE_MIN_COINS)
 	gs.create_clan("Test Klan")
 	gs.no_ads = false
 
