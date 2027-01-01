@@ -7,6 +7,12 @@ signal shop_closed
 
 const InviteCardModalScript := preload("res://scripts/InviteCardModal.gd")
 
+const EXCHANGE_ART := preload("res://assets/art/relic_exchange.webp")
+const ITEM_ART := preload("res://assets/art/market_boosters.webp")
+enum Shelf { SUPPLIES, COLLECTION, OFFERS }
+var _active_shelf := Shelf.SUPPLIES
+var _scroll: ScrollContainer
+var _shelf_offsets := [0, 0, 0]
 var _price_buttons: Dictionary = {}
 var is_overlay: bool = false
 var _bg_rect: ColorRect
@@ -71,7 +77,10 @@ func _rebuild_shop() -> void:
 	var td: Dictionary = ThemeManager.get_theme_data()
 	_bg_rect.color = Color(0.02, 0.04, 0.03, 0.96) if is_overlay else td["bg_deep"]
 
+	if is_instance_valid(_scroll):
+		_shelf_offsets[_active_shelf] = _scroll.scroll_vertical
 	for ch in _main_vbox.get_children():
+		_main_vbox.remove_child(ch)
 		ch.queue_free()
 
 	# 1) ÜST BAR (Geri + PAZAR + Altın Bakiyesi)
@@ -87,7 +96,7 @@ func _rebuild_shop() -> void:
 	)
 	top_bar.add_child(back_btn)
 
-	var title_lbl := ThemeManager.make_title("PAZAR", 34, "gold_light", true)
+	var title_lbl := ThemeManager.make_title("PAZAR", 40, Color("#FFF1BF"), false)
 	title_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top_bar.add_child(title_lbl)
 
@@ -100,7 +109,25 @@ func _rebuild_shop() -> void:
 	cp_hb.add_child(coin_lbl)
 	coin_pill.add_child(cp_hb)
 	top_bar.add_child(coin_pill)
-	_main_vbox.add_child(top_bar)
+	var masthead := MarginContainer.new()
+	masthead.custom_minimum_size.y = 188
+	for side in ["left", "right", "top", "bottom"]:
+		masthead.add_theme_constant_override("margin_" + side, 16)
+	masthead.draw.connect(func() -> void:
+		var area := Rect2(Vector2.ZERO, masthead.size)
+		var image_size := EXCHANGE_ART.get_size()
+		var crop := Vector2(image_size.x, image_size.x * area.size.y / maxf(area.size.x, 1.0))
+		masthead.draw_texture_rect_region(EXCHANGE_ART, area, Rect2((image_size - crop) * 0.5, crop))
+		masthead.draw_rect(area.grow(-1), Color("#A78749"), false, 2)
+	)
+	top_bar.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	masthead.add_child(top_bar)
+	_main_vbox.add_child(masthead)
+	var nav := HBoxContainer.new()
+	_main_vbox.add_child(nav)
+	var pages: Array[VBoxContainer] = []
+	var tabs: Array[Button] = []
+
 
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -109,13 +136,41 @@ func _rebuild_shop() -> void:
 	var content_vb := VBoxContainer.new()
 	content_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	content_vb.add_theme_constant_override("separation", 18)
+	_scroll = scroll
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.add_child(content_vb)
 	_main_vbox.add_child(scroll)
 
+	var names := ["Malzemeler", "Koleksiyon", "Teklifler"]
+	var icons := ["hammer", "gem", "gift"]
+	for i in names.size():
+		var page := VBoxContainer.new()
+		page.add_theme_constant_override("separation", 14)
+		page.visible = i == _active_shelf
+		content_vb.add_child(page)
+		pages.append(page)
+		var tab := ThemeManager.make_button(names[i], 19, "stone", 12, icons[i])
+		tab.toggle_mode = true
+		tab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tab.custom_minimum_size.y = 58
+		nav.add_child(tab)
+		tabs.append(tab)
+		tab.pressed.connect(func() -> void:
+			_shelf_offsets[_active_shelf] = scroll.scroll_vertical
+			_active_shelf = i as Shelf
+			for n in pages.size():
+				pages[n].visible = n == i
+				tabs[n].set_pressed_no_signal(n == i)
+				tabs[n].self_modulate = Color("#E4C47F") if n == i else Color.WHITE
+			scroll.set_deferred("scroll_vertical", _shelf_offsets[i])
+		)
+		tab.set_pressed_no_signal(i == _active_shelf)
+		tab.self_modulate = Color("#E4C47F") if i == _active_shelf else Color.WHITE
+	scroll.set_deferred("scroll_vertical", _shelf_offsets[_active_shelf])
 	# 1b) VIP + GÜNLÜK ÇARK + HAFTALIK VIP BAYRAKLARI
-	content_vb.add_child(_make_vip_card())
-	content_vb.add_child(_make_daily_wheel_card())
-	content_vb.add_child(_make_weekly_vip_banners_section())
+	pages[Shelf.OFFERS].add_child(_make_vip_card())
+	pages[Shelf.OFFERS].add_child(_make_daily_wheel_card())
+
 
 	# 2) NO ADS (yalnızca reklamsız, VIP'den ucuz). VIP olan oyuncuda gizli.
 	var no_ads_card := PanelContainer.new()
@@ -164,20 +219,26 @@ func _rebuild_shop() -> void:
 
 	no_ads_card.add_child(na_hb)
 	if not GameState.vip:
-		content_vb.add_child(no_ads_card)
+		pages[Shelf.OFFERS].add_child(no_ads_card)
 
-	content_vb.add_child(ThemeManager.make_title("Klan logoları", 24, "gold_light", false))
+	pages[Shelf.COLLECTION].add_child(ThemeManager.make_title("Klan logoları", 24, "gold_light", false))
 	var logos := HBoxContainer.new()
 	for id in range(GameState.FREE_CLAN_LOGOS, GameState.CLAN_LOGO_NAMES.size()):
 		var card := ThemeManager.make_card_panel(false, 8, 8)
 		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var column := VBoxContainer.new()
 		var emblem := Control.new()
-		emblem.custom_minimum_size.y = 68
-		emblem.draw.connect(func() -> void: ClayArt.shield(emblem, emblem.size * 0.5, 56, Color("#236D63"), id))
+		emblem.custom_minimum_size.y = 96
+		var enamel: Color = [Color("#416BA2"), Color("#AA4940"), Color("#725198")][id - GameState.FREE_CLAN_LOGOS]
+		emblem.draw.connect(func() -> void:
+			var center := emblem.size * 0.5
+			ClayArt.round_rect(emblem, Rect2(Vector2.ZERO, emblem.size), enamel.darkened(0.56), 10)
+			emblem.draw_arc(center, 40, 0, TAU, 48, Color("#BAA479"), 1.6, true)
+			ClayArt.shield(emblem, center, 67, enamel.lightened(0.15), id)
+		)
 		column.add_child(emblem)
 		column.add_child(ThemeManager.make_label(GameState.CLAN_LOGO_NAMES[id], 18, "text_main", true))
-		var buy := ThemeManager.make_button("", 16, "emerald", 10, "coin")
+		var buy := ThemeManager.make_button(str(GameState.CLAN_LOGO_PRICE), 16, "emerald", 10, "coin")
 		var refresh := func() -> void:
 			var owned := GameState.owns_clan_logo(id)
 			buy.text = ThemeManager.localize("ALINDI") if owned else str(GameState.CLAN_LOGO_PRICE)
@@ -193,17 +254,18 @@ func _rebuild_shop() -> void:
 		column.add_child(buy)
 		card.add_child(column)
 		logos.add_child(card)
-	content_vb.add_child(logos)
+	pages[Shelf.COLLECTION].add_child(logos)
+	pages[Shelf.COLLECTION].add_child(_make_weekly_vip_banners_section())
 
 	# 2b) BAŞLANGIÇ PAKETİ (ilk günlerde, bir kez)
 	if GameState.is_starter_pack_available():
-		content_vb.add_child(_make_starter_card())
+		pages[Shelf.OFFERS].add_child(_make_starter_card())
 
 	# 2c) REKLAM YOLU (izlenen reklamlarla açılan kalıcı ödüller)
-	content_vb.add_child(_make_ad_road_card())
+	pages[Shelf.OFFERS].add_child(_make_ad_road_card())
 
 	# 3) JOKER KARTLARI (2x2 RESİMLİ RÜN KARTLARI)
-	content_vb.add_child(ThemeManager.make_title("JOKER KARTLARI", 26, "gold_light", false))
+	pages[Shelf.SUPPLIES].add_child(ThemeManager.make_title("JOKER KARTLARI", 26, "gold_light", false))
 
 	var boost_grid := GridContainer.new()
 	boost_grid.columns = 2
@@ -213,7 +275,7 @@ func _rebuild_shop() -> void:
 	boost_grid.add_child(_make_booster_card("rotate", "card_rotate", "DÖNDÜR"))
 	boost_grid.add_child(_make_booster_card("refresh", "card_refresh", "YENİLE"))
 	boost_grid.add_child(_make_booster_card("bomb", "card_bomb", "BOMBA"))
-	content_vb.add_child(boost_grid)
+	pages[Shelf.SUPPLIES].add_child(boost_grid)
 
 	# Ödüllü reklamla ücretsiz güçlendirici (günde sınırlı)
 	var ads_left: int = AdManager.get_shop_rewarded_left()
@@ -233,42 +295,42 @@ func _rebuild_shop() -> void:
 			_rebuild_shop.call_deferred()
 		)
 	)
-	content_vb.add_child(free_btn)
+	pages[Shelf.SUPPLIES].add_child(free_btn)
 
 	# 3b) SERİ DONDURMA (altınla alınan günlük seri koruyucu)
-	content_vb.add_child(_make_streak_freeze_card())
+	pages[Shelf.SUPPLIES].add_child(_make_streak_freeze_card())
 
 	# 4) ALTIN PAKETLERİ (RESİMLİ KARTLAR)
-	content_vb.add_child(ThemeManager.make_title("ALTIN HAZİNESİ", 26, "gold_light", false))
+	pages[Shelf.SUPPLIES].add_child(ThemeManager.make_title("ALTIN HAZİNESİ", 26, "gold_light", false))
 	# 2x2: büyük paket de görünsün (eskiden COINS_LARGE hiç gösterilmiyordu)
 	var coin_row := HBoxContainer.new()
 	coin_row.add_theme_constant_override("separation", 12)
 	coin_row.add_child(_make_coin_pack_card("coin_stack", "ALTIN YIĞINI", 25, true))
 	coin_row.add_child(_make_coin_pack_card("coin_bag", "ALTIN KESESİ", BillingManager.COINS_SMALL, false))
-	content_vb.add_child(coin_row)
+	pages[Shelf.SUPPLIES].add_child(coin_row)
 	var coin_row2 := HBoxContainer.new()
 	coin_row2.add_theme_constant_override("separation", 12)
 	coin_row2.add_child(_make_coin_pack_card("coin_chest", "HAZİNE SANDIĞI", BillingManager.COINS_MEDIUM, false))
 	coin_row2.add_child(_make_coin_pack_card("coin_chest", "HAZİNE ODASI", BillingManager.COINS_LARGE, false))
-	content_vb.add_child(coin_row2)
+	pages[Shelf.SUPPLIES].add_child(coin_row2)
 
 	# 4b) TAŞ KAPLAMALARI (Grup 22: tamamen kozmetik, canlı 3 taş önizlemeli)
-	content_vb.add_child(ThemeManager.make_title("TAŞ KAPLAMALARI", 26, "gold_light", false))
+	pages[Shelf.COLLECTION].add_child(ThemeManager.make_title("TAŞ KAPLAMALARI", 26, "gold_light", false))
 	var skins_vb := VBoxContainer.new()
 	skins_vb.add_theme_constant_override("separation", 12)
 	for sid_var in PieceLibrary.SKIN_ORDER:
 		skins_vb.add_child(_make_skin_card(str(sid_var)))
-	content_vb.add_child(skins_vb)
+	pages[Shelf.COLLECTION].add_child(skins_vb)
 
 	# 5) TEMALAR
-	content_vb.add_child(ThemeManager.make_title("TEMALAR", 26, "gold_light", false))
+	pages[Shelf.COLLECTION].add_child(ThemeManager.make_title("TEMALAR", 26, "gold_light", false))
 
 	var themes_vb := VBoxContainer.new()
 	themes_vb.add_theme_constant_override("separation", 12)
 	for tid_var in ThemeManager.THEME_ORDER:
 		var tid: String = str(tid_var)
 		themes_vb.add_child(_make_theme_card(tid))
-	content_vb.add_child(themes_vb)
+	pages[Shelf.COLLECTION].add_child(themes_vb)
 
 	# 6) SATIN ALIMLARI GERİ YÜKLE (Play Store zorunlu kullanıcı kontrolü)
 	var restore_btn := ThemeManager.make_button("SATIN ALIMLARI GERİ YÜKLE", 16, "stone", 14, "refresh")
@@ -279,7 +341,7 @@ func _rebuild_shop() -> void:
 		restore_btn.text = ThemeManager.localize("KONTROL EDİLDİ")
 		restore_btn.disabled = true
 	)
-	content_vb.add_child(restore_btn)
+	pages[Shelf.OFFERS].add_child(restore_btn)
 
 
 ## Koyu temalarda kart/satır kontrastını artıran ortak mağaza kartı.
@@ -322,27 +384,24 @@ func _make_booster_card(booster_id: String, _art_name: String, short_name: Strin
 	head_hb.add_child(ThemeManager.make_label("x%d" % owned, 20, Color("#34D399") if owned > 0 else "text_dim"))
 	vb.add_child(head_hb)
 
-	# Düz SVG booster ikonu (çekiç=hammer.svg, bomba=bomb.svg — kesin eşleme)
-	var icon_map: Dictionary = {"hammer": "hammer", "rotate": "rotate", "refresh": "refresh", "bomb": "bomb"}
-	var circ_cols: Dictionary = {"hammer": Color("#86D39A"), "rotate": Color("#6FB1EC"), "refresh": Color("#B08DE6"), "bomb": Color("#F08A97")}
-	var icon_key: String = str(icon_map.get(booster_id, booster_id))
-	var icon_tex: Texture2D = ThemeManager.get_icon(icon_key)
-	var badge := Control.new()
-	badge.custom_minimum_size = Vector2(0, 126)
-	badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var bc: Color = circ_cols.get(booster_id, Color("#F6CB47"))
-	var is_dark_theme: bool = not ThemeManager.is_light_theme()
-	badge.draw.connect(func() -> void:
-		var c: Vector2 = badge.size * 0.5
-		var fill_c: Color = bc.darkened(0.22) if is_dark_theme else bc
-		badge.draw_circle(c + Vector2(0, 6), 54.0, fill_c.darkened(0.25))
-		badge.draw_circle(c, 54.0, fill_c)
-		badge.draw_circle(c + Vector2(-15, -18), 18.0, fill_c.lightened(0.18))
-		if icon_tex != null:
-			var tint: Color = Color.WHITE if is_dark_theme else bc.darkened(0.58)
-			badge.draw_texture_rect(icon_tex, Rect2(c - Vector2(30, 30), Vector2(60, 60)), false, tint)
-	)
-	vb.add_child(badge)
+	var slot: int = {"hammer": 0, "rotate": 1, "refresh": 2, "bomb": 3}[booster_id]
+	var illustration := TextureRect.new()
+	var asset := AtlasTexture.new()
+	asset.atlas = ITEM_ART
+	asset.region = Rect2((slot % 2) * 384, floori(slot / 2.0) * 384, 384, 384)
+	asset.filter_clip = true
+	illustration.texture = asset
+	illustration.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	illustration.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	illustration.custom_minimum_size.y = 202
+	illustration.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var well := PanelContainer.new()
+	var inset := StyleBoxFlat.new()
+	inset.bg_color = [Color("#062E30"), Color("#0B1831"), Color("#270E36"), Color("#321620")][slot]
+	inset.set_corner_radius_all(7)
+	well.add_theme_stylebox_override("panel", inset)
+	well.add_child(illustration)
+	vb.add_child(well)
 
 	# İkonun hemen altında kısa etiket
 	var name_lbl := ThemeManager.make_title(short_name, 20, "gold_light", true)
