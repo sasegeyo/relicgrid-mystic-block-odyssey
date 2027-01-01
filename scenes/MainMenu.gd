@@ -1,4 +1,4 @@
-extends Control
+extends "res://scripts/MenuPage.gd"
 const RelicHall := preload("res://scripts/RelicHall.gd")
 ## Ana Menü: Tok ve sade arayüz, Pazar & Altın barı, 7 günlük rün şeridi
 ## ve son oynanan moda hızlı erişim.
@@ -24,46 +24,33 @@ var _selected_mode: int = -1
 var _selected_stage: int = 1
 var _exit_modal: ColorRect
 var _active_overlay: Control = null
-var _press_start := Vector2.INF
+var _shop_btn: Button = null
+var _nav_clan_btn: Button = null
 
 
 func _open_shop() -> void:
 	AudioManager.play_sfx("ui_click")
 	ScenePreloaderScript.wait_done()
-	ThemeManager.change_scene_smooth("res://scenes/ShopScene.tscn")
+	if not slide_to_page("res://scenes/ShopScene.tscn"):
+		ThemeManager.change_scene_smooth("res://scenes/ShopScene.tscn")
 
 
 func _open_clan() -> void:
-	ThemeManager.change_scene_smooth("res://scenes/ClanScene.tscn")
+	if not slide_to_page("res://scenes/ClanScene.tscn"):
+		ThemeManager.change_scene_smooth("res://scenes/ClanScene.tscn")
 
 
-func _input(event: InputEvent) -> void:
-	# Godot ilk dokunuşu sol tıklamaya çevirir. Aynı hareketi iki kez işleme.
-	if not event is InputEventMouseButton or event.button_index != MOUSE_BUTTON_LEFT:
-		return
-	var start := _press_start
-	_press_start = Vector2.INF
-	if AdManager.is_showing() or (is_instance_valid(_active_overlay) and _active_overlay.visible):
-		return
-	if is_instance_valid(_exit_modal) and _exit_modal.visible:
-		return
-	if event.pressed:
-		_press_start = event.position
-		return
-	if start == Vector2.INF or event.canceled:
-		return
-	var movement: Vector2 = event.position - start
-	if movement.length() < size.x * 0.15:
-		return
-	# Sürükleme aynı düğmenin üzerinde bitse bile tıklamayı engelle.
-	get_viewport().set_input_as_handled()
-	if absf(movement.x) < size.x * 0.15 or absf(movement.x) < absf(movement.y) * 1.5:
-		return
-	if movement.x > 0:
-		AudioManager.play_sfx("ui_click")
-		_open_clan()
-	else:
-		_open_shop()
+func _on_page_scroll_progress(progress: float) -> void:
+	# Clash Royale tarzı alt menü / Pazar sekme ölçek senkronu.
+	var clan_weight := clampf(progress, 0.0, 1.0)
+	var shop_weight := clampf(-progress, 0.0, 1.0)
+	if is_instance_valid(_nav_clan_btn):
+		_nav_clan_btn.pivot_offset = _nav_clan_btn.size * 0.5
+		_nav_clan_btn.scale = Vector2.ONE * lerpf(1.0, 1.16, clan_weight)
+	if is_instance_valid(_shop_btn):
+		_shop_btn.pivot_offset = _shop_btn.size * 0.5
+		_shop_btn.scale = Vector2.ONE * lerpf(1.0, 1.12, shop_weight)
+
 
 ## --- Açılış pencere sırası ---
 ## Aynı anda tek pencere, sabit öncelik: günlük giriş > hafta özeti > kalıcı ödül
@@ -117,6 +104,11 @@ func _ready() -> void:
 	ThemeManager.apply_safe_area_margins($SafeMargin)
 	get_viewport().size_changed.connect(_apply_tall_screen_balance)
 	_rebuild_menu()
+	if not _preview:
+		_page_entered()
+
+
+func _page_entered() -> void:
 	if not AnalyticsManager.has_consent_decision and DisplayServer.get_name() != "headless":
 		_open_kvkk_consent_popup.call_deferred()
 	elif Engine.has_meta("first_menu_session"):
@@ -192,7 +184,13 @@ func _on_theme_changed(_tid: String) -> void:
 	_rebuild_menu.call_deferred()
 
 
+func _page_blocked() -> bool:
+	return (is_instance_valid(_active_overlay) and _active_overlay.visible) or (is_instance_valid(_exit_modal) and _exit_modal.visible)
+
+
 func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST and _paging():
+		return
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
 		# Bildirim penceresi (NoticeModal) açıksa geri tuşunu o kendisi işler
 		for ch in get_children():
@@ -281,6 +279,7 @@ func _rebuild_menu() -> void:
 	var shop_btn := ThemeManager.make_button(ThemeManager.t("shop"), 20, "amber_solid", 16, "shop")
 	shop_btn.custom_minimum_size = Vector2(132, 60)
 	shop_btn.pressed.connect(_open_shop)
+	_shop_btn = shop_btn
 	top_bar.add_child(shop_btn)
 
 	var friends_btn := ThemeManager.make_button("", 22, "emerald", 16, "share")
@@ -471,6 +470,7 @@ func _rebuild_menu() -> void:
 	nav_bar.add_child(nav_league)
 
 	var nav_clan := _make_nav_tab("star", "emerald", GameState.get_claimable_clan_chest_count(), _open_clan)
+	_nav_clan_btn = nav_clan.get_child(0) as Button
 	nav_bar.add_child(nav_clan)
 
 	var nav_ach := _make_nav_tab("flame", "amber_solid", GameState.get_unclaimed_achievement_count(), func() -> void:

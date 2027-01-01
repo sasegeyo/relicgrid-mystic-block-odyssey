@@ -7,12 +7,16 @@ const FRICTION: float = 7.0
 const EDGE_FADE_H: float = 26.0
 
 static var _last_drag_end_msec: int = -10000
+static var _active_vertical_count: int = 0
+static var _cancel_generation: int = 0
 
 var _scroll: ScrollContainer = null
 var _fade_overlay: Control = null
 var _dragging: bool = false
 var _moved: bool = false
 var _touch_idx: int = -1
+var _last_cancel_gen: int = 0
+var _start_x: float = 0.0
 var _start_y: float = 0.0
 var _last_y: float = 0.0
 var _last_move_usec: int = 0
@@ -24,6 +28,28 @@ var _last_fade_bot: bool = false
 
 static func was_recent_drag(window_ms: int = 120) -> bool:
 	return (Time.get_ticks_msec() - _last_drag_end_msec) < window_ms
+
+
+static func is_vertical_scrolling() -> bool:
+	return _active_vertical_count > 0
+
+
+static func cancel_all_drags() -> void:
+	_cancel_generation += 1
+	_active_vertical_count = 0
+
+
+func _set_moved(val: bool) -> void:
+	if _moved == val:
+		return
+	_moved = val
+	_active_vertical_count = maxi(0, _active_vertical_count + (1 if val else -1))
+
+
+func _exit_tree() -> void:
+	_set_moved(false)
+	_dragging = false
+	_touch_idx = -1
 
 
 func attach(scroll: ScrollContainer) -> void:
@@ -116,13 +142,34 @@ func _is_blocked_by_upper_overlay() -> bool:
 	return false
 
 
-func _to_canvas_y(screen_pos: Vector2) -> float:
+func _to_canvas_pos(screen_pos: Vector2) -> Vector2:
 	if _scroll == null or not is_instance_valid(_scroll):
-		return screen_pos.y
+		return screen_pos
 	var vp: Viewport = _scroll.get_viewport()
 	if vp == null:
-		return screen_pos.y
-	return (vp.get_canvas_transform().affine_inverse() * screen_pos).y
+		return screen_pos
+	return vp.get_canvas_transform().affine_inverse() * screen_pos
+
+
+func _to_canvas_y(screen_pos: Vector2) -> float:
+	return _to_canvas_pos(screen_pos).y
+
+
+func _is_horizontal_paging() -> bool:
+	if _scroll == null or not is_instance_valid(_scroll):
+		return false
+	var tree := _scroll.get_tree()
+	if tree == null or tree.current_scene == null:
+		return false
+	if tree.current_scene.has_method("_paging") and bool(tree.current_scene.call("_paging")):
+		return true
+	return false
+
+
+func _cancel_drag() -> void:
+	_dragging = false
+	_set_moved(false)
+	_touch_idx = -1
 
 
 func _is_point_inside(pos: Vector2) -> bool:
@@ -160,36 +207,51 @@ func _record_drag_step(dy: float) -> void:
 func _input(event: InputEvent) -> void:
 	if _scroll == null or not is_instance_valid(_scroll) or not _scroll.is_visible_in_tree():
 		return
+	if _last_cancel_gen != _cancel_generation:
+		_last_cancel_gen = _cancel_generation
+		if _dragging or _moved:
+			_cancel_drag()
+	if _is_horizontal_paging():
+		if _dragging or _moved:
+			_cancel_drag()
+		return
 
 	if event is InputEventScreenTouch:
 		var st: InputEventScreenTouch = event
 		if st.pressed:
 			if not _dragging and _is_point_inside(st.position):
 				_dragging = true
-				_moved = false
+				_set_moved(false)
 				_touch_idx = st.index
-				var cy: float = _to_canvas_y(st.position)
-				_start_y = cy
-				_last_y = cy
+				var cpos: Vector2 = _to_canvas_pos(st.position)
+				_start_x = cpos.x
+				_start_y = cpos.y
+				_last_y = cpos.y
 				_last_move_usec = Time.get_ticks_usec()
 				_velocity_y = 0.0
 				_scroll_accum = float(_scroll.scroll_vertical)
 		else:
 			if _dragging and (_touch_idx < 0 or st.index == _touch_idx):
-				_dragging = false
-				_touch_idx = -1
-				if _moved:
+				var was_moved := _moved
+				_cancel_drag()
+				if was_moved:
 					_last_drag_end_msec = Time.get_ticks_msec()
 					get_viewport().set_input_as_handled()
 	elif event is InputEventScreenDrag:
 		var sd: InputEventScreenDrag = event
 		if _dragging and (_touch_idx < 0 or sd.index == _touch_idx):
-			var cy: float = _to_canvas_y(sd.position)
-			var dy: float = cy - _last_y
-			_last_y = cy
-			if not _moved and absf(cy - _start_y) >= DRAG_THRESHOLD_PX:
-				_moved = true
-				_cancel_focused_button()
+			var cpos: Vector2 = _to_canvas_pos(sd.position)
+			var dy: float = cpos.y - _last_y
+			_last_y = cpos.y
+			if not _moved:
+				var total_dx: float = absf(cpos.x - _start_x)
+				var total_dy: float = absf(cpos.y - _start_y)
+				if Vector2(total_dx, total_dy).length() >= DRAG_THRESHOLD_PX:
+					if total_dx > total_dy * 1.15:
+						_cancel_drag()
+						return
+					_set_moved(true)
+					_cancel_focused_button()
 			if _moved:
 				_record_drag_step(dy)
 				get_viewport().set_input_as_handled()
@@ -199,29 +261,37 @@ func _input(event: InputEvent) -> void:
 			if mb.pressed:
 				if not _dragging and _is_point_inside(mb.position):
 					_dragging = true
-					_moved = false
+					_set_moved(false)
 					_touch_idx = -1
-					var cy: float = _to_canvas_y(mb.position)
-					_start_y = cy
-					_last_y = cy
+					var cpos: Vector2 = _to_canvas_pos(mb.position)
+					_start_x = cpos.x
+					_start_y = cpos.y
+					_last_y = cpos.y
 					_last_move_usec = Time.get_ticks_usec()
 					_velocity_y = 0.0
 					_scroll_accum = float(_scroll.scroll_vertical)
 			else:
 				if _dragging and _touch_idx < 0:
-					_dragging = false
-					if _moved:
+					var was_moved := _moved
+					_cancel_drag()
+					if was_moved:
 						_last_drag_end_msec = Time.get_ticks_msec()
 						get_viewport().set_input_as_handled()
 	elif event is InputEventMouseMotion:
 		var mm: InputEventMouseMotion = event
 		if _dragging and _touch_idx < 0 and (mm.button_mask & MOUSE_BUTTON_MASK_LEFT) != 0:
-			var cy: float = _to_canvas_y(mm.position)
-			var dy: float = cy - _last_y
-			_last_y = cy
-			if not _moved and absf(cy - _start_y) >= DRAG_THRESHOLD_PX:
-				_moved = true
-				_cancel_focused_button()
+			var cpos: Vector2 = _to_canvas_pos(mm.position)
+			var dy: float = cpos.y - _last_y
+			_last_y = cpos.y
+			if not _moved:
+				var total_dx: float = absf(cpos.x - _start_x)
+				var total_dy: float = absf(cpos.y - _start_y)
+				if Vector2(total_dx, total_dy).length() >= DRAG_THRESHOLD_PX:
+					if total_dx > total_dy * 1.15:
+						_cancel_drag()
+						return
+					_set_moved(true)
+					_cancel_focused_button()
 			if _moved:
 				_record_drag_step(dy)
 				get_viewport().set_input_as_handled()
@@ -230,6 +300,12 @@ func _input(event: InputEvent) -> void:
 func _process(delta: float) -> void:
 	if _scroll == null or not is_instance_valid(_scroll):
 		return
+	if _last_cancel_gen != _cancel_generation:
+		_last_cancel_gen = _cancel_generation
+		if _dragging or _moved:
+			_cancel_drag()
+	if _is_horizontal_paging() and (_dragging or _moved):
+		_cancel_drag()
 	_sync_overlay_rect()
 	if not _dragging and absf(_velocity_y) >= 12.0:
 		_scroll_accum += _velocity_y * delta

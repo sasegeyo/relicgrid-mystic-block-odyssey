@@ -1,4 +1,4 @@
-extends Control
+extends "res://scripts/MenuPage.gd"
 const RelicHall := preload("res://scripts/RelicHall.gd")
 ## Klan Sistemi Ekranı: Klan kurma, katılma, üye sıralaması, haftalık klan sandıkları ve Klan Ligi.
 ## TODO: Klan verileri ve üye puanları şu an yerel simülasyondur — ileride sunucuya taşınacak.
@@ -31,10 +31,17 @@ func _refresh_coin_balance() -> void:
 	_coin_label.text = str(GameState.coins)
 
 
+func _page_blocked() -> bool:
+	return is_instance_valid(_leave_modal) or (is_instance_valid(_name_input) and _name_input.has_focus())
+
+
 func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST and _paging():
+		return
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST and not is_instance_valid(_leave_modal):
 		AudioManager.play_sfx("ui_click")
-		ThemeManager.change_scene_smooth("res://scenes/MainMenu.tscn")
+		if not slide_to_page("res://scenes/MainMenu.tscn"):
+			ThemeManager.change_scene_smooth("res://scenes/MainMenu.tscn")
 
 
 func _rebuild() -> void:
@@ -49,7 +56,8 @@ func _rebuild() -> void:
 	var top_bar := HBoxContainer.new()
 	top_bar.add_theme_constant_override("separation", 10)
 	var back_btn := ThemeManager.make_back_button(func() -> void:
-		ThemeManager.change_scene_smooth("res://scenes/MainMenu.tscn")
+		if not slide_to_page("res://scenes/MainMenu.tscn"):
+			ThemeManager.change_scene_smooth("res://scenes/MainMenu.tscn")
 	)
 	top_bar.add_child(back_btn)
 
@@ -300,8 +308,14 @@ func _build_browse_or_create_view() -> void:
 			coins_label.text = _requirement_text("Altın bakiyesi", GameState.coins, GameState.CLAN_CREATE_MIN_COINS)
 			create_btn.disabled = _draft_name.strip_edges().length() < 2 or not GameState.meets_clan_creation_requirements()
 		refresh.call()
-		GameState.state_updated.connect(refresh)
-		create_btn.tree_exiting.connect(func() -> void: GameState.state_updated.disconnect(refresh))
+		create_btn.tree_entered.connect(func() -> void:
+			if not GameState.state_updated.is_connected(refresh):
+				GameState.state_updated.connect(refresh)
+		)
+		create_btn.tree_exiting.connect(func() -> void:
+			if GameState.state_updated.is_connected(refresh):
+				GameState.state_updated.disconnect(refresh)
+		)
 		_name_input.text_changed.connect(func(value: String) -> void:
 			_draft_name = value
 			refresh.call()

@@ -1,4 +1,4 @@
-extends Control
+extends "res://scripts/MenuPage.gd"
 ## Pazar (Market): No Ads altın kartı, Güçlendiriciler (Çekiç, Yenile, Bomba)
 ## ve Temalar (Zümrüt Tapınak, Obsidyen Altın, Buzul Rünü).
 ## Hem tam ekran sahne hem de oyun içi modal katman olarak çalışır.
@@ -39,7 +39,13 @@ func _ready() -> void:
 var _odds_modal: Control = null
 
 
+func _page_blocked() -> bool:
+	return is_overlay or is_instance_valid(_odds_modal)
+
+
 func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST and _paging():
+		return
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
 		if _odds_modal != null and is_instance_valid(_odds_modal):
 			AudioManager.play_sfx("ui_click")
@@ -50,7 +56,7 @@ func _notification(what: int) -> void:
 		if is_overlay:
 			shop_closed.emit()
 			queue_free()
-		else:
+		elif not slide_to_page("res://scenes/MainMenu.tscn"):
 			ThemeManager.change_scene_smooth("res://scenes/MainMenu.tscn")
 
 
@@ -91,7 +97,7 @@ func _rebuild_shop() -> void:
 		if is_overlay:
 			shop_closed.emit()
 			queue_free()
-		else:
+		elif not slide_to_page("res://scenes/MainMenu.tscn"):
 			ThemeManager.change_scene_smooth("res://scenes/MainMenu.tscn")
 	)
 	top_bar.add_child(back_btn)
@@ -245,8 +251,14 @@ func _rebuild_shop() -> void:
 			buy.disabled = owned or GameState.coins < GameState.CLAN_LOGO_PRICE
 			coin_lbl.text = str(GameState.coins)
 		refresh.call()
-		GameState.state_updated.connect(refresh)
-		buy.tree_exiting.connect(func() -> void: GameState.state_updated.disconnect(refresh))
+		buy.tree_entered.connect(func() -> void:
+			if not GameState.state_updated.is_connected(refresh):
+				GameState.state_updated.connect(refresh)
+		)
+		buy.tree_exiting.connect(func() -> void:
+			if GameState.state_updated.is_connected(refresh):
+				GameState.state_updated.disconnect(refresh)
+		)
 		buy.pressed.connect(func() -> void:
 			if GameState.buy_clan_logo(id):
 				AudioManager.play_purchase()
