@@ -251,6 +251,9 @@ static func circle_style(col: Color, size_px: float) -> StyleBoxFlat:
 
 
 ## Klan amblemi: hamur kalkan + ortada kabartma rün.
+const CLAN_MARKS := preload("res://assets/icons/clan_marks.svg")
+
+
 static func shield(canvas: CanvasItem, center: Vector2, s: float, col: Color, rune_id: int) -> void:
 	var outline := PackedVector2Array()
 	for vertex: Vector2 in [Vector2(0, -0.56), Vector2(0.46, -0.37), Vector2(0.39, 0.18), Vector2(0, 0.56), Vector2(-0.39, 0.18), Vector2(-0.46, -0.37)]:
@@ -263,7 +266,8 @@ static func shield(canvas: CanvasItem, center: Vector2, s: float, col: Color, ru
 	canvas.draw_colored_polygon(PackedVector2Array([enamel[0], enamel[1], enamel[2], center]), col.darkened(0.13))
 	canvas.draw_colored_polygon(PackedVector2Array([enamel[3], enamel[4], enamel[5], center]), col.darkened(0.32))
 	canvas.draw_line(enamel[5], enamel[0], Color("#FFE3A4"), maxf(1, s * 0.024), true)
-	PieceLibrary.draw_rune_glyph(canvas, center, s * 0.23, rune_id, Color("#FFF0BD"))
+	var glyph := Rect2(center - Vector2.ONE * s * 0.32, Vector2.ONE * s * 0.64)
+	canvas.draw_texture_rect_region(CLAN_MARKS, glyph, Rect2(clampi(rune_id, 0, GameState.CLAN_LOGO_NAMES.size() - 1) * 96, 0, 96, 96))
 
 
 ## Tombul liste satırı: sıra rozeti, figür (ya da amblem), isim, puan hapı.

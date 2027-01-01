@@ -103,6 +103,17 @@ func _build_member_view() -> void:
 	hb.add_child(leave_btn)
 	_main_vbox.add_child(RelicHall.make(RelicHall.Hall.GUILD, 188, hb))
 
+	if GameState.clan_id == "custom":
+		var change := ThemeManager.make_button("Klan logosunu değiştir", 17, "stone", 12)
+		_main_vbox.add_child(change)
+		var chooser := _logo_picker(GameState.clan_rune, func(id: int) -> void:
+			if GameState.equip_clan_logo(id):
+				_rebuild()
+		)
+		chooser.hide()
+		_main_vbox.add_child(chooser)
+		change.pressed.connect(func() -> void: chooser.visible = not chooser.visible)
+
 	# Haftalık Klan Sandıkları
 	var chest_card := ThemeManager.make_card_panel(false, 14, 10)
 	var cvb := VBoxContainer.new()
@@ -275,12 +286,11 @@ func _build_browse_or_create_view() -> void:
 			)
 			colors.add_child(swatch)
 		vb.add_child(colors)
-		var rune_btn := ThemeManager.make_button("Rünü değiştir", 18, "stone", 12)
-		rune_btn.pressed.connect(func() -> void:
-			_selected_rune = (_selected_rune + 1) % 6
+		vb.add_child(ThemeManager.make_label("Klan logosu", 17, "text_main"))
+		vb.add_child(_logo_picker(_selected_rune, func(id: int) -> void:
+			_selected_rune = id
 			preview.queue_redraw()
-		)
-		vb.add_child(rune_btn)
+		))
 
 		var create_btn := ThemeManager.make_button("KLANI KUR", 24, "emerald", 16, "check")
 		create_btn.custom_minimum_size = Vector2(0, 68)
@@ -306,7 +316,38 @@ func _build_browse_or_create_view() -> void:
 		)
 		vb.add_child(create_btn)
 		card.add_child(vb)
-		_main_vbox.add_child(card)
+		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var form_scroll := ScrollContainer.new()
+		form_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		form_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		ThemeManager.enable_touch_scroll(form_scroll)
+		form_scroll.add_child(card)
+		_main_vbox.add_child(form_scroll)
+
+
+func _logo_picker(current: int, selected: Callable) -> GridContainer:
+	var grid := GridContainer.new()
+	grid.columns = 3
+	var group := ButtonGroup.new()
+	for id in GameState.CLAN_LOGO_NAMES.size():
+		if not GameState.owns_clan_logo(id):
+			continue
+		var btn := ThemeManager.make_button(GameState.CLAN_LOGO_NAMES[id], 16, "stone", 10)
+		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		btn.toggle_mode = true
+		btn.button_group = group
+		btn.button_pressed = current == id
+		var icon_texture := AtlasTexture.new()
+		icon_texture.atlas = ClayArt.CLAN_MARKS
+		icon_texture.region = Rect2(id * 96, 0, 96, 96)
+		btn.icon = icon_texture
+		if ThemeManager.get_theme_data().get("is_light", false):
+			for state in ["icon_normal_color", "icon_hover_color", "icon_pressed_color", "icon_focus_color"]:
+				btn.add_theme_color_override(state, Color("#386055"))
+		btn.add_theme_constant_override("icon_max_width", 28)
+		btn.pressed.connect(selected.bind(id))
+		grid.add_child(btn)
+	return grid
 
 
 func _requirement_text(label: String, current: int, required: int) -> String:
