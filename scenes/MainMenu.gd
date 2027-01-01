@@ -24,6 +24,46 @@ var _selected_mode: int = -1
 var _selected_stage: int = 1
 var _exit_modal: ColorRect
 var _active_overlay: Control = null
+var _press_start := Vector2.INF
+
+
+func _open_shop() -> void:
+	AudioManager.play_sfx("ui_click")
+	ScenePreloaderScript.wait_done()
+	ThemeManager.change_scene_smooth("res://scenes/ShopScene.tscn")
+
+
+func _open_clan() -> void:
+	ThemeManager.change_scene_smooth("res://scenes/ClanScene.tscn")
+
+
+func _input(event: InputEvent) -> void:
+	# Godot ilk dokunuşu sol tıklamaya çevirir. Aynı hareketi iki kez işleme.
+	if not event is InputEventMouseButton or event.button_index != MOUSE_BUTTON_LEFT:
+		return
+	var start := _press_start
+	_press_start = Vector2.INF
+	if AdManager.is_showing() or (is_instance_valid(_active_overlay) and _active_overlay.visible):
+		return
+	if is_instance_valid(_exit_modal) and _exit_modal.visible:
+		return
+	if event.pressed:
+		_press_start = event.position
+		return
+	if start == Vector2.INF or event.canceled:
+		return
+	var movement: Vector2 = event.position - start
+	if movement.length() < size.x * 0.15:
+		return
+	# Sürükleme aynı düğmenin üzerinde bitse bile tıklamayı engelle.
+	get_viewport().set_input_as_handled()
+	if absf(movement.x) < size.x * 0.15 or absf(movement.x) < absf(movement.y) * 1.5:
+		return
+	if movement.x > 0:
+		AudioManager.play_sfx("ui_click")
+		_open_clan()
+	else:
+		_open_shop()
 
 ## --- Açılış pencere sırası ---
 ## Aynı anda tek pencere, sabit öncelik: günlük giriş > hafta özeti > kalıcı ödül
@@ -240,11 +280,7 @@ func _rebuild_menu() -> void:
 
 	var shop_btn := ThemeManager.make_button(ThemeManager.t("shop"), 20, "amber_solid", 16, "shop")
 	shop_btn.custom_minimum_size = Vector2(132, 60)
-	shop_btn.pressed.connect(func() -> void:
-		AudioManager.play_sfx("ui_click")
-		ScenePreloaderScript.wait_done()
-		ThemeManager.change_scene_smooth("res://scenes/ShopScene.tscn")
-	)
+	shop_btn.pressed.connect(_open_shop)
 	top_bar.add_child(shop_btn)
 
 	var friends_btn := ThemeManager.make_button("", 22, "emerald", 16, "share")
@@ -371,8 +407,8 @@ func _rebuild_menu() -> void:
 	mosaic_card.mouse_filter = Control.MOUSE_FILTER_STOP
 	mosaic_card.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	mosaic_card.gui_input.connect(func(ev: InputEvent) -> void:
-		if (ev is InputEventMouseButton and (ev as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT and (ev as InputEventMouseButton).pressed) \
-				or (ev is InputEventScreenTouch and (ev as InputEventScreenTouch).pressed):
+		if ev is InputEventMouseButton and ev.button_index == MOUSE_BUTTON_LEFT and not ev.pressed \
+				and not ev.canceled and Rect2(Vector2.ZERO, mosaic_card.size).has_point(ev.position):
 			AudioManager.play_ui_click()
 			GameState.active_mode = GameState.PlayMode.DAILY_MOSAIC
 			ThemeManager.change_scene_smooth("res://scenes/GameScene.tscn")
@@ -434,9 +470,7 @@ func _rebuild_menu() -> void:
 	, str(league_badge.get("text", "")))
 	nav_bar.add_child(nav_league)
 
-	var nav_clan := _make_nav_tab("star", "emerald", GameState.get_claimable_clan_chest_count(), func() -> void:
-		ThemeManager.change_scene_smooth("res://scenes/ClanScene.tscn")
-	)
+	var nav_clan := _make_nav_tab("star", "emerald", GameState.get_claimable_clan_chest_count(), _open_clan)
 	nav_bar.add_child(nav_clan)
 
 	var nav_ach := _make_nav_tab("flame", "amber_solid", GameState.get_unclaimed_achievement_count(), func() -> void:
@@ -457,11 +491,7 @@ func _rebuild_menu() -> void:
 	if not GameState.no_ads:
 		var ad_bar := ThemeManager.make_button("REKLAM  ·  NO ADS", 17, "stone", 12, "noads")
 		ad_bar.custom_minimum_size = Vector2(0, 52)
-		ad_bar.pressed.connect(func() -> void:
-			AudioManager.play_sfx("ui_click")
-			ScenePreloaderScript.wait_done()
-			ThemeManager.change_scene_smooth("res://scenes/ShopScene.tscn")
-		)
+		ad_bar.pressed.connect(_open_shop)
 		main_vbox.add_child(ad_bar)
 
 	_build_exit_confirm_modal()
