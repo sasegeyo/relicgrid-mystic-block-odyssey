@@ -166,6 +166,35 @@ func _rebuild_shop() -> void:
 	if not GameState.vip:
 		content_vb.add_child(no_ads_card)
 
+	content_vb.add_child(ThemeManager.make_title("Klan logoları", 24, "gold_light", false))
+	var logos := HBoxContainer.new()
+	for id in range(GameState.FREE_CLAN_LOGOS, GameState.CLAN_LOGO_NAMES.size()):
+		var card := ThemeManager.make_card_panel(false, 8, 8)
+		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var column := VBoxContainer.new()
+		var emblem := Control.new()
+		emblem.custom_minimum_size.y = 68
+		emblem.draw.connect(func() -> void: ClayArt.shield(emblem, emblem.size * 0.5, 56, Color("#236D63"), id))
+		column.add_child(emblem)
+		column.add_child(ThemeManager.make_label(GameState.CLAN_LOGO_NAMES[id], 18, "text_main", true))
+		var buy := ThemeManager.make_button("", 16, "emerald", 10, "coin")
+		var refresh := func() -> void:
+			var owned := GameState.owns_clan_logo(id)
+			buy.text = ThemeManager.localize("ALINDI") if owned else str(GameState.CLAN_LOGO_PRICE)
+			buy.disabled = owned or GameState.coins < GameState.CLAN_LOGO_PRICE
+			coin_lbl.text = str(GameState.coins)
+		refresh.call()
+		GameState.state_updated.connect(refresh)
+		buy.tree_exiting.connect(func() -> void: GameState.state_updated.disconnect(refresh))
+		buy.pressed.connect(func() -> void:
+			if GameState.buy_clan_logo(id):
+				AudioManager.play_purchase()
+		)
+		column.add_child(buy)
+		card.add_child(column)
+		logos.add_child(card)
+	content_vb.add_child(logos)
+
 	# 2b) BAŞLANGIÇ PAKETİ (ilk günlerde, bir kez)
 	if GameState.is_starter_pack_available():
 		content_vb.add_child(_make_starter_card())

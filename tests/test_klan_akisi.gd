@@ -54,6 +54,16 @@ func run() -> void:
 	check(not gs.create_clan("Yeni") and not gs.join_preset_clan(gs.PRESET_CLANS[0].id), "Mevcut üyelik doğrudan değiştirilemez")
 	gs.load_save()
 	check(gs.is_in_clan() and gs.coins == 1750, "Kayıt yeniden yüklenince ücret ve üyelik korunur")
+	var start_gold: int = gs.coins
+	check(not gs.equip_clan_logo(6), "Sahip olunmayan logo kuşanılamaz")
+	gs.coins = gs.CLAN_LOGO_PRICE - 1
+	check(not gs.buy_clan_logo(6) and gs.coins == gs.CLAN_LOGO_PRICE - 1, "Yetersiz bakiye logoya harcanmaz")
+	gs.coins = gs.CLAN_LOGO_PRICE + start_gold
+	check(gs.buy_clan_logo(6) and gs.coins == start_gold, "Logo bir kere satın alınır")
+	check(not gs.buy_clan_logo(6) and gs.coins == start_gold, "Satın alınan logo tekrar ücretlendirilmez")
+	check(gs.equip_clan_logo(6), "Satın alınan logo mevcut klanda kuşanılır")
+	gs.load_save()
+	check(gs.owns_clan_logo(6) and gs.clan_rune == 6, "Logo sahipliği ve kuşanılan logo kayıtla taşınır")
 	scene._confirm_leave()
 	scene._leave_modal._on_secondary()
 	await process_frame

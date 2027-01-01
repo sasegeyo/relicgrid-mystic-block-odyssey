@@ -240,6 +240,10 @@ const PROFANITY_WORDS: Array = [
 var clan_id: String = ""
 var clan_name: String = ""
 var clan_palette: String = "jade"
+const CLAN_LOGO_NAMES := ["Kristal", "Kanat", "Şimşek", "Zirve", "Hilal", "Kutup Yıldızı", "Bozkurt", "Anka", "Hükümdar"]
+const FREE_CLAN_LOGOS := 6
+const CLAN_LOGO_PRICE := 500
+var owned_clan_logos: Array[int] = []
 var clan_rune: int = 0
 var clan_weekly_key: String = ""
 var clan_weekly_contribution: int = 0
@@ -1436,8 +1440,31 @@ func meets_clan_creation_requirements() -> bool:
 	return clan_creation_record() >= CLAN_CREATE_MIN_RECORD and coins >= CLAN_CREATE_MIN_COINS
 
 
+func owns_clan_logo(id: int) -> bool:
+	return id >= 0 and id < CLAN_LOGO_NAMES.size() and (id < FREE_CLAN_LOGOS or owned_clan_logos.has(id))
+
+
+func buy_clan_logo(id: int) -> bool:
+	if id < FREE_CLAN_LOGOS or id >= CLAN_LOGO_NAMES.size() or owns_clan_logo(id) or coins < CLAN_LOGO_PRICE:
+		return false
+	coins -= CLAN_LOGO_PRICE
+	owned_clan_logos.append(id)
+	save_game_now()
+	state_updated.emit()
+	return true
+
+
+func equip_clan_logo(id: int) -> bool:
+	if clan_id != "custom" or not owns_clan_logo(id):
+		return false
+	clan_rune = id
+	save_game_now()
+	state_updated.emit()
+	return true
+
+
 func create_clan(new_name: String, pal: String = "jade", rune: int = 0) -> bool:
-	if is_in_clan() or not meets_clan_creation_requirements():
+	if is_in_clan() or not meets_clan_creation_requirements() or not owns_clan_logo(rune):
 		return false
 	var clean: String = new_name.strip_edges()
 	if clean.length() < 2:
@@ -1449,7 +1476,7 @@ func create_clan(new_name: String, pal: String = "jade", rune: int = 0) -> bool:
 	clan_id = "custom"
 	clan_name = clean
 	clan_palette = pal
-	clan_rune = posmod(rune, 6)
+	clan_rune = rune
 	clan_weekly_key = get_current_week_id()
 	clan_weekly_contribution = maxi(clan_weekly_contribution, weekly_points)
 	save_game_now()
@@ -1732,6 +1759,7 @@ func _build_save_payload() -> Dictionary:
 		"clan_name": clan_name,
 		"clan_palette": clan_palette,
 		"clan_rune": clan_rune,
+		"owned_clan_logos": owned_clan_logos.duplicate(),
 		"clan_weekly_key": clan_weekly_key,
 		"clan_weekly_contribution": clan_weekly_contribution,
 		"clan_claimed_chests": clan_claimed_chests,
@@ -1884,7 +1912,15 @@ func _apply_save_dict(data: Dictionary) -> void:
 	clan_id = SafeSave.as_str(data, "clan_id", "")
 	clan_name = SafeSave.as_str(data, "clan_name", "")
 	clan_palette = SafeSave.as_str(data, "clan_palette", "jade")
-	clan_rune = posmod(SafeSave.as_int(data, "clan_rune", 0), 6)
+	owned_clan_logos.clear()
+	var logos: Variant = data.get("owned_clan_logos", [])
+	if logos is Array:
+		for id in logos:
+			if (id is int or id is float) and int(id) >= FREE_CLAN_LOGOS and int(id) < CLAN_LOGO_NAMES.size() and not owned_clan_logos.has(int(id)):
+				owned_clan_logos.append(int(id))
+	clan_rune = SafeSave.as_int(data, "clan_rune", 0)
+	if not owns_clan_logo(clan_rune):
+		clan_rune = 0
 	clan_weekly_key = SafeSave.as_str(data, "clan_weekly_key", "")
 	clan_weekly_contribution = maxi(0, SafeSave.as_int(data, "clan_weekly_contribution", 0))
 	clan_claimed_chests.clear()
