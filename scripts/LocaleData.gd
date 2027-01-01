@@ -14,6 +14,7 @@ const EXACT: Dictionary = {
 		"COMBO x2!": "KOMBO x2!"
 	},
 	"en": {
+		"Malzemeler": "Supplies", "Koleksiyon": "Collection", "Teklifler": "Offers",
 		"Kristal": "Crystal", "Kanat": "Wing", "Şimşek": "Lightning", "Zirve": "Summit", "Hilal": "Crescent", "Kutup Yıldızı": "North Star", "Bozkurt": "Grey Wolf", "Anka": "Phoenix", "Hükümdar": "Sovereign", "Klan logosu": "Clan emblem", "Klan logosunu değiştir": "Change clan emblem", "Klan logoları": "Clan emblems",
 		"Kuruluş ücreti: %d altın": "Founding fee: %d gold",
 		"Sonsuz rekoru": "Endless high score", "Altın bakiyesi": "Gold balance", "%d eksik": "%d more needed",

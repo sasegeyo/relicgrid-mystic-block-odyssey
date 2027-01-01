@@ -1246,6 +1246,13 @@ var _button_style_cache := {}
 var _button_style_theme := ""
 
 
+const ACTION_ENAMEL := {
+	"emerald": Color("#168668"), "amber_solid": Color("#F2B84F"),
+	"purple": Color("#6553A1"), "danger": Color("#AF4858")
+}
+const BUTTON_PLATE := preload("res://assets/icons/market_button.svg")
+
+
 func _button_styles(td: Dictionary, bg_col: Color, border_col: Color, corner_radius: int, is_icon_only: bool) -> Dictionary:
 	var theme_id := get_active_theme_id()
 	if theme_id != _button_style_theme or _button_style_cache.size() >= 64:
@@ -1254,57 +1261,20 @@ func _button_styles(td: Dictionary, bg_col: Color, border_col: Color, corner_rad
 	var key := Vector4i(bg_col.to_rgba32(), border_col.to_rgba32(), corner_radius, int(is_icon_only))
 	if _button_style_cache.has(key):
 		return _button_style_cache[key]
-	var normal_sb := StyleBoxFlat.new()
-	normal_sb.bg_color = bg_col
-	normal_sb.border_color = Color(border_col.r, border_col.g, border_col.b, 0.72)
-	normal_sb.border_width_left = 1
-	normal_sb.border_width_top = 1
-	normal_sb.border_width_right = 1
-	normal_sb.border_width_bottom = 3
-	normal_sb.set_corner_radius_all(corner_radius)
-	normal_sb.shadow_color = Color(0, 0, 0, 0.20 * (0.5 if td.get("is_light", false) else 1.0))
-	normal_sb.shadow_size = 3
-	normal_sb.shadow_offset = Vector2(0, 2)
-	normal_sb.content_margin_left = 8 if is_icon_only else 14
-	normal_sb.content_margin_right = 8 if is_icon_only else 14
-	normal_sb.content_margin_top = 8
-	normal_sb.content_margin_bottom = 11
-
-	var hover_sb: StyleBoxFlat = normal_sb.duplicate()
-	hover_sb.bg_color = bg_col.lightened(0.09)
-	hover_sb.border_color = td["gold_light"]
-
-	var pressed_sb: StyleBoxFlat = normal_sb.duplicate()
-	pressed_sb.bg_color = bg_col.darkened(0.08)
-	pressed_sb.border_width_bottom = 3
-	pressed_sb.shadow_size = 2
-	pressed_sb.shadow_offset = Vector2(0, 1)
-	pressed_sb.content_margin_top = 11
-	pressed_sb.content_margin_bottom = 8
-
-	var disabled_sb: StyleBoxFlat = normal_sb.duplicate()
-	disabled_sb.bg_color = td["card_dark"]
-	disabled_sb.border_color = Color(0.2, 0.26, 0.24, 0.6)
-	disabled_sb.border_width_bottom = 3
-	disabled_sb.shadow_size = 0
-
-	# Hamur temasında tombul buton: kenar çizgisi yok, altta aynı rengin koyusu kalın taban
-	if bool(td.get("clay", false)):
-		for sb_var in [normal_sb, hover_sb, pressed_sb, disabled_sb]:
-			var csb: StyleBoxFlat = sb_var
-			var base: Color = csb.bg_color
-			csb.border_color = base.darkened(0.16)
-			csb.border_width_left = 0
-			csb.border_width_right = 0
-			csb.border_width_top = 0
-			csb.set_corner_radius_all(maxi(corner_radius, 18))
-			csb.shadow_color = Color(0, 0, 0, 0.08 if td.get("is_light", false) else 0.25)
-		normal_sb.border_width_bottom = 5
-		hover_sb.border_width_bottom = 5
-		hover_sb.bg_color = normal_sb.bg_color.lightened(0.06)
-		pressed_sb.border_width_bottom = 2
-		disabled_sb.border_width_bottom = 3
-	var styles := {"normal": normal_sb, "pressed": pressed_sb, "hover": hover_sb, "disabled": disabled_sb}
+	var colors := {"normal": bg_col, "hover": bg_col.lightened(0.1), "pressed": bg_col.darkened(0.1), "disabled": td["card_dark"]}
+	var styles := {}
+	for state in colors:
+		var plate := StyleBoxTexture.new()
+		plate.texture = BUTTON_PLATE
+		plate.modulate_color = colors[state]
+		var bevel := clampf(corner_radius * 0.65, 6.0, 14.0)
+		for side in [SIDE_LEFT, SIDE_RIGHT, SIDE_TOP, SIDE_BOTTOM]:
+			plate.set_texture_margin(side, 15.0)
+		plate.content_margin_left = maxf(bevel, 8.0 if is_icon_only else 14.0)
+		plate.content_margin_right = plate.content_margin_left
+		plate.content_margin_top = 11.0 if state == "pressed" else 7.0
+		plate.content_margin_bottom = 7.0 if state == "pressed" else 11.0
+		styles[state] = plate
 	_button_style_cache[key] = styles
 	return styles
 
@@ -1354,15 +1324,20 @@ func make_button(
 		border_col = tv[variant][1]
 		txt_col = tv[variant][2]
 
+	if ACTION_ENAMEL.has(variant):
+		bg_col = bg_col.lerp(ACTION_ENAMEL[variant], 0.76)
+		txt_col = Color("#32230F") if variant == "amber_solid" else Color("#FFFFFF")
+		border_col = txt_col
+
 	var b := Button.new()
 	b.text = localize(text_val)
 	b.focus_mode = Control.FOCUS_NONE
 	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	b.add_theme_font_size_override("font_size", font_sz)
 	b.add_theme_color_override("font_color", txt_col)
-	b.add_theme_color_override("font_hover_color", td["gold_light"])
-	b.add_theme_color_override("font_pressed_color", td["gold_light"])
-	b.add_theme_color_override("font_disabled_color", Color(0.55, 0.60, 0.58, 0.60))
+	b.add_theme_color_override("font_hover_color", txt_col)
+	b.add_theme_color_override("font_pressed_color", txt_col)
+	b.add_theme_color_override("font_disabled_color", td["text_dim"])
 
 	var styles := _button_styles(td, bg_col, border_col, corner_radius, b.text == "" and icon_name != "")
 	for state in styles:
