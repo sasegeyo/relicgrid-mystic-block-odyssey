@@ -18,6 +18,7 @@ const FLICK_SPEED := 500.0
 const SNAP_DURATION := 0.25
 
 static var _active_horizontal_paging: bool = false
+static var _scene_cache: Dictionary = {}
 
 var _press_start := Vector2.INF
 var _press_raw := Vector2.INF
@@ -30,6 +31,7 @@ var _direction := 0
 var _snap: Tween
 var _preview := false
 var _sending_cancel := false
+var _silent_settle := false
 var _indicator_bar: Control = null
 var _last_progress := 0.0
 
@@ -126,6 +128,7 @@ func _set_page_x(x: float) -> void:
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_READY:
+		RenderingServer.set_default_clear_color(ThemeManager.get_color("bg_deep"))
 		_ensure_indicator.call_deferred()
 	elif what == NOTIFICATION_EXIT_TREE:
 		if get_tree() != null and get_tree().current_scene == self:
@@ -174,6 +177,7 @@ func slide_to_page(target_path: String) -> bool:
 	if _neighbor == null:
 		return false
 	_active_horizontal_paging = true
+	_silent_settle = true
 	_settle(true)
 	return true
 
@@ -268,7 +272,15 @@ func _prepare_neighbor(direction: int) -> void:
 	if index < 0 or index >= PAGES.size():
 		return
 	PRELOADER.wait_done()
-	_neighbor = load(PAGES[index]).instantiate()
+	var path: String = PAGES[index]
+	var packed: PackedScene = _scene_cache.get(path)
+	if packed == null:
+		packed = load(path) as PackedScene
+		if packed != null:
+			_scene_cache[path] = packed
+	if packed == null:
+		return
+	_neighbor = packed.instantiate()
 	_neighbor._preview = true
 	_direction = direction
 	add_child(_neighbor)
@@ -301,22 +313,24 @@ func _finish_page(advance: bool) -> void:
 		return
 	var next := _neighbor
 	_neighbor = null
-	remove_child(next)
+	if next == null or not is_instance_valid(next):
+		_reset_page()
+		return
+	var tree := get_tree()
+	# Siyah 1 kare flaşı engelle: next hiç boş kareye düşmeden aynı karede root'a taşınıp aktif sahne olur.
+	next.reparent(tree.root, false)
 	next.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	next.position = Vector2.ZERO
 	next._preview = false
 	next._last_progress = 0.0
-	var tree := get_tree()
-	if not tree.scene_changed.is_connected(next._page_entered):
-		tree.scene_changed.connect(next._page_entered, CONNECT_ONE_SHOT)
-	if tree.change_scene_to_node(next) != OK:
-		if tree.scene_changed.is_connected(next._page_entered):
-			tree.scene_changed.disconnect(next._page_entered)
-		next.queue_free()
-		_reset_page()
-		return
-	AudioManager.play_sfx("ui_click")
+	tree.current_scene = next
+	if not _silent_settle:
+		AudioManager.play_sfx("ui_click")
+	_silent_settle = false
 	next._ensure_indicator.call_deferred()
+	next._page_entered.call_deferred()
+	visible = false
+	queue_free()
 
 
 func _clear_neighbor() -> void:

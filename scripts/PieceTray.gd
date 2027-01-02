@@ -1252,17 +1252,24 @@ func _draw() -> void:
 	var slot_border: Color = td["border_gold"] if rotate_mode_active else td["border_stone"]
 	var pulse: float = 0.5 + 0.5 * sin(_pulse_acc * 6.0)
 
+	var is_light: bool = ThemeManager.is_light_theme()
+	var slot_rim: Color = td["border_gold"] if rotate_mode_active else (Color("#C2B197") if is_light else Color(slot_border.r, slot_border.g, slot_border.b, 0.42))
+	var well_fill: Color = Color("#E7DEC9") if is_light else (td["bg_deep"] as Color).lerp(Color("#1A2E4A"), 0.58)
+	var well_shadow: Color = Color("#C9BBA3") if is_light else well_fill.darkened(0.32)
+
 	for i in range(SLOT_COUNT):
 		var srect: Rect2 = _get_slot_rect(i)
-		if bool(td.get("clay", false)):
-			# Huzurlu, neredeyse görünmez yumuşak yastık zemin (ağır kutular olmadan parçalar ferah süzülür)
-			PieceLibrary._round_rect(self, srect, Color(slot_bg.r, slot_bg.g, slot_bg.b, 0.24), 22.0)
-			if rotate_mode_active:
-				draw_rect(srect.grow(-4.0), Color(slot_border.r, slot_border.g, slot_border.b, 0.78), false, 2.4)
-		else:
-			PieceLibrary._round_rect(self, srect, Color(slot_bg.r, slot_bg.g, slot_bg.b, 0.20), 18.0)
-			if rotate_mode_active:
-				draw_rect(srect.grow(-3.0), Color(slot_border.r, slot_border.g, slot_border.b, 0.78), false, 2.4)
+		var rad := 18.0
+		# Belirgin, oymalı 3 parça yuvası (tahta dokusuyla uyumlu)
+		PieceLibrary._round_rect(self, srect, well_shadow, rad)
+		PieceLibrary._round_rect(self, Rect2(srect.position + Vector2(1.5, 3.0), srect.size - Vector2(3.0, 4.5)), well_fill, rad - 1.5)
+		var rim_sb := StyleBoxFlat.new()
+		rim_sb.draw_center = false
+		rim_sb.border_color = Color(slot_rim.r, slot_rim.g, slot_rim.b, 0.85 if rotate_mode_active else 0.55)
+		rim_sb.set_border_width_all(2)
+		rim_sb.set_corner_radius_all(int(rad))
+		rim_sb.anti_aliasing = true
+		rim_sb.draw(get_canvas_item(), srect.grow(-0.5))
 
 		var piece: Dictionary = slots[i]
 		if piece.is_empty() or i == _dragging_slot:

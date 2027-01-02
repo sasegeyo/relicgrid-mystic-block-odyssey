@@ -1571,40 +1571,30 @@ func _draw_static() -> void:
 		return
 	var canvas: Control = _static_layer
 	var td: Dictionary = ThemeManager.get_theme_data()
-	var c_frame_bg: Color = Color("#131931")
-	var c_frame_border: Color = td["border_gold"]
-	var c_empty_a: Color = Color("#293454")
-	var c_empty_b: Color = Color("#273251")
-	var c_stroke: Color = Color("#19213D")
-	var c_void: Color = Color("#10142A")
+	var is_light: bool = ThemeManager.is_light_theme()
+	var c_frame_bg: Color = Color("#D6CBB8") if is_light else (td["bg_deep"] as Color).lerp(Color("#12233B"), 0.55)
+	var c_frame_border: Color = Color("#B5986E") if is_light else (td["border_gold"] as Color)
+	var c_empty_a: Color = Color("#ECE4D5") if is_light else c_frame_bg.lightened(0.11)
+	var c_empty_b: Color = Color("#E5DBC9") if is_light else c_frame_bg.lightened(0.08)
+	var c_stroke: Color = Color("#C4B69F") if is_light else c_frame_bg.darkened(0.28)
+	var c_void: Color = Color("#CFC4B1") if is_light else c_frame_bg.darkened(0.32)
 
-	var outer_pad: float = 4.0
+	var outer_pad: float = 5.0
 	var frame_rect := Rect2(
 		board_origin - Vector2(outer_pad, outer_pad),
 		board_pixel_size + Vector2(outer_pad * 2.0, outer_pad * 2.0)
 	)
-	var clay: bool = bool(td.get("clay", false))
-	if clay:
-		# Hamur tepsi: yuvarlak köşeli, altında kalın koyu taban
-		var tray_r: Rect2 = frame_rect.grow(6.0)
-		PieceLibrary._round_rect(canvas, Rect2(tray_r.position + Vector2(0, 6), tray_r.size), c_frame_bg.darkened(0.12), 22.0)
-		PieceLibrary._round_rect(canvas, tray_r, c_frame_bg, 22.0)
-		if is_boss_board:
-			var boss_sb := StyleBoxFlat.new()
-			boss_sb.draw_center = false
-			boss_sb.border_color = Color(0.96, 0.72, 0.18, 0.90)
-			boss_sb.set_border_width_all(3)
-			boss_sb.set_corner_radius_all(22)
-			boss_sb.anti_aliasing = true
-			boss_sb.draw(canvas.get_canvas_item(), tray_r)
-	else:
-		canvas.draw_rect(frame_rect, c_frame_bg, true)
-		if is_boss_board:
-			canvas.draw_rect(frame_rect.grow(2.5), Color(0.96, 0.72, 0.18, 0.90), false, 3.0)
-	# Hafif iç gölge + ince 3px kenarlık (kalın çerçeve ve köşe süsleri kaldırıldı)
-	if not clay:
-		canvas.draw_rect(Rect2(frame_rect.position + Vector2(2.0, 2.0), Vector2(frame_rect.size.x - 4.0, 5.0)), Color(0, 0, 0, 0.28), true)
-		canvas.draw_rect(frame_rect, td["border_stone"].lerp(c_frame_border, 0.30), false, 3.0)
+	var tray_r: Rect2 = frame_rect.grow(5.0)
+	# Zengin 3B oymalı tahta tepsisi (alt gölge + ana çerçeve + ince altın kenar parıltısı)
+	PieceLibrary._round_rect(canvas, Rect2(tray_r.position + Vector2(0, 7), tray_r.size), c_frame_bg.darkened(0.38), 20.0)
+	PieceLibrary._round_rect(canvas, tray_r, c_frame_bg, 20.0)
+	var rim_sb := StyleBoxFlat.new()
+	rim_sb.draw_center = false
+	rim_sb.border_color = Color(0.96, 0.72, 0.18, 0.92) if is_boss_board else Color(c_frame_border.r, c_frame_border.g, c_frame_border.b, 0.62 if not is_light else 0.78)
+	rim_sb.set_border_width_all(3 if is_boss_board else 2)
+	rim_sb.set_corner_radius_all(20)
+	rim_sb.anti_aliasing = true
+	rim_sb.draw(canvas.get_canvas_item(), tray_r)
 
 	for r in range(rows):
 		for c in range(cols):
@@ -1612,18 +1602,14 @@ func _draw_static() -> void:
 			var cell: Dictionary = cells[r][c]
 
 			if not bool(cell["active"]):
-				canvas.draw_rect(rect.grow(-1.0), c_void, true)
+				PieceLibrary._round_rect(canvas, rect.grow(-1.0), c_void, rect.size.x * 0.18)
 				continue
 
 			var base_col: Color = c_empty_a if ((r + c) % 2 == 0) else c_empty_b
-			if clay:
-				# Yuvarlak cep: üstte ince gölge (içe basık görünüm)
-				var crad: float = rect.size.x * 0.24
-				PieceLibrary._round_rect(canvas, rect.grow(-1.0), c_stroke, crad)
-				PieceLibrary._round_rect(canvas, Rect2(rect.position + Vector2(1.0, 3.0), rect.size - Vector2(2.0, 4.0)), base_col, crad)
-			else:
-				canvas.draw_rect(rect, base_col, true)
-				canvas.draw_rect(rect, Color(c_stroke.r, c_stroke.g, c_stroke.b, 0.45), false, 1.0)
+			var crad: float = clampf(rect.size.x * 0.19, 3.0, 12.0)
+			# Oymalı yuvarlak taş yuvası (üstte hafif iç gölge + altta ince ışık)
+			PieceLibrary._round_rect(canvas, rect.grow(-0.8), c_stroke, crad)
+			PieceLibrary._round_rect(canvas, Rect2(rect.position + Vector2(1.0, 2.2), rect.size - Vector2(2.0, 3.2)), base_col, maxf(2.0, crad - 0.8))
 
 			if bool(cell["occupied"]) and not _is_dynamic_cell(r, c, cell):
 				_draw_target = canvas

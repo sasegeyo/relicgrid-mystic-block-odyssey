@@ -104,6 +104,7 @@ var _status_shown_at: float = -100.0
 # Joker (Güçlendirici) Butonları (_joker_toggle_btn test sözleşmesi için null tutulur)
 var _joker_toggle_btn: Button
 var _quick_booster_btns: Dictionary = {}
+var _quick_booster_lbls: Array[Label] = []
 var _ambient_motes: CPUParticles2D = null
 
 # Modal Katmanı
@@ -211,12 +212,35 @@ var _biome_bg: Control = null
 
 
 func _on_theme_changed(_tid: String) -> void:
+	var is_lt: bool = ThemeManager.is_light_theme()
 	if _bg_rect != null:
 		_bg_rect.color = ThemeManager.get_color("bg_deep")
 	if _biome_bg != null and is_instance_valid(_biome_bg):
 		_biome_bg.queue_redraw()
 	if _progress_bar_canvas != null:
 		_progress_bar_canvas.queue_redraw()
+	if is_instance_valid(_best_panel):
+		var bsb := StyleBoxFlat.new()
+		bsb.bg_color = Color("#EDE2CE") if is_lt else Color("#14263D")
+		bsb.border_color = Color("#C49D5A") if is_lt else Color("#D9A63B")
+		bsb.set_border_width_all(2)
+		bsb.set_corner_radius_all(18)
+		bsb.content_margin_left = 12
+		bsb.content_margin_right = 14
+		bsb.content_margin_top = 7
+		bsb.content_margin_bottom = 7
+		_best_panel.add_theme_stylebox_override("panel", bsb)
+	if is_instance_valid(_best_val_lbl):
+		_best_val_lbl.add_theme_color_override("font_color", Color("#3B281B") if is_lt else Color("#FFE699"))
+	if is_instance_valid(_score_val_lbl):
+		_score_val_lbl.add_theme_color_override("font_color", Color("#2B1C12") if is_lt else Color("#FFFDF4"))
+		_score_val_lbl.add_theme_color_override("font_outline_color", Color("#FFF8EB") if is_lt else Color("#0A1626"))
+		_score_val_lbl.add_theme_constant_override("outline_size", 5 if is_lt else 7)
+	for qlbl in _quick_booster_lbls:
+		if is_instance_valid(qlbl):
+			qlbl.add_theme_color_override("font_color", Color("#3D2B1E") if is_lt else Color("#E6EFFA"))
+			qlbl.add_theme_color_override("font_outline_color", Color("#FAF4E8") if is_lt else Color("#08111E"))
+			qlbl.add_theme_constant_override("outline_size", 3)
 
 
 func _draw_biome_atmosphere() -> void:
@@ -403,26 +427,29 @@ func _build_layout() -> void:
 	var top_bar := HBoxContainer.new()
 	top_bar.add_theme_constant_override("separation", 10)
 
-	# Sol üst: Yumuşak yarı saydam En Yüksek Skor rozeti (bağıran kalın 3D çerçeve yok)
+	# Sol üst: Altın kenarlı okunaklı En Yüksek Skor rozeti
 	_joker_toggle_btn = null
 	var best_panel := PanelContainer.new()
 	best_panel.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	var bsb := StyleBoxFlat.new()
 	var is_lt: bool = ThemeManager.is_light_theme()
-	bsb.bg_color = Color(0.28, 0.22, 0.16, 0.08) if is_lt else Color(1.0, 1.0, 1.0, 0.07)
-	bsb.set_corner_radius_all(20)
+	bsb.bg_color = Color("#EDE2CE") if is_lt else Color("#14263D")
+	bsb.border_color = Color("#C49D5A") if is_lt else Color("#D9A63B")
+	bsb.set_border_width_all(2)
+	bsb.set_corner_radius_all(18)
 	bsb.content_margin_left = 12
 	bsb.content_margin_right = 14
-	bsb.content_margin_top = 6
-	bsb.content_margin_bottom = 6
+	bsb.content_margin_top = 7
+	bsb.content_margin_bottom = 7
 	bsb.anti_aliasing = true
 	best_panel.add_theme_stylebox_override("panel", bsb)
 	var best_pill := HBoxContainer.new()
 	best_pill.add_theme_constant_override("separation", 6)
 	var best_ic_col: Color = Color("#D97706") if is_lt else Color("#FCD34D")
-	var best_txt_col: Color = ThemeManager.get_color("text_main")
-	best_pill.add_child(ThemeManager.make_icon("trophy", 21, best_ic_col))
-	_best_val_lbl = ThemeManager.make_label("0", 20, best_txt_col)
+	var best_txt_col: Color = Color("#3B281B") if is_lt else Color("#FFE699")
+	best_pill.add_child(ThemeManager.make_icon("trophy", 22, best_ic_col))
+	_best_val_lbl = ThemeManager.make_label("0", 21, best_txt_col)
+	_best_val_lbl.add_theme_color_override("font_color", best_txt_col)
 	best_pill.add_child(_best_val_lbl)
 	best_panel.add_child(best_pill)
 	_best_panel = best_panel
@@ -475,17 +502,19 @@ func _build_layout() -> void:
 	top_bar.add_child(settings_btn)
 	hud_zone.add_child(top_bar)
 
-	# Orta: Yüzen, sakin ve ferah anlık skor (ağır kırmızı kapsül yerine temiz tipografi)
+	# Orta: Yüzen, keskin konturlu anlık skor (açık ve koyu temada yüksek kontrast)
 	var score_holder := Control.new()
 	score_holder.custom_minimum_size = Vector2(0, 74)
-	var score_col: Color = ThemeManager.get_color("text_main") if ThemeManager.is_light_theme() else Color("#FFFDF7")
-	_score_val_lbl = ThemeManager.make_title("0", 60, score_col, true)
+	var score_col: Color = Color("#2B1C12") if is_lt else Color("#FFFDF4")
+	_score_val_lbl = ThemeManager.make_title("0", 62, score_col, true)
+	_score_val_lbl.add_theme_color_override("font_color", score_col)
 	_score_val_lbl.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_score_val_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	var soft_shadow: Color = Color(0.24, 0.18, 0.14, 0.20) if ThemeManager.is_light_theme() else Color(0.0, 0.0, 0.0, 0.45)
+	var soft_shadow: Color = Color(0.24, 0.18, 0.14, 0.25) if is_lt else Color(0.0, 0.0, 0.0, 0.55)
 	_score_val_lbl.add_theme_color_override("font_shadow_color", soft_shadow)
 	_score_val_lbl.add_theme_constant_override("shadow_offset_y", 3)
-	_score_val_lbl.add_theme_constant_override("outline_size", 0)
+	_score_val_lbl.add_theme_color_override("font_outline_color", Color("#FFF8EB") if is_lt else Color("#0A1626"))
+	_score_val_lbl.add_theme_constant_override("outline_size", 5 if is_lt else 7)
 	score_holder.add_child(_score_val_lbl)
 	score_holder.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top_bar.add_child(score_holder)
@@ -653,26 +682,71 @@ func _build_layout() -> void:
 	piece_tray.symmetric_rotate_rejected.connect(_on_symmetric_rotate_rejected)
 	tray_zone.add_child(piece_tray)
 
-	# Sakin, tek tonlu ve fısıltı gibi 4'lü Joker şeridi (tepsinin altında, 48dp rahat dokunma)
+	# Her biri kendi değerli taş renginde, 3B hacimli 4'lü Joker şeridi (48dp rahat dokunma)
 	_quick_booster_btns.clear()
+	_quick_booster_lbls.clear()
 	var quick_boost_hb := HBoxContainer.new()
 	quick_boost_hb.add_theme_constant_override("separation", 10)
 	quick_boost_hb.alignment = BoxContainer.ALIGNMENT_CENTER
-	for qb in [["hammer", "hammer", "ÇEKİÇ"], ["rotate", "rotate", "DÖNDÜR"], ["refresh", "refresh", "YENİLE"], ["bomb", "bomb", "BOMBA"]]:
+	var boost_styles: Array = [
+		["hammer", "hammer", "ÇEKİÇ", Color("#1F6B50"), Color("#43C794"), Color("#124231")],
+		["rotate", "rotate", "DÖNDÜR", Color("#22569E"), Color("#5AA3FF"), Color("#123261")],
+		["refresh", "refresh", "YENİLE", Color("#5B3399"), Color("#B17CFF"), Color("#361C61")],
+		["bomb", "bomb", "BOMBA", Color("#8F2933"), Color("#FF6B78"), Color("#59151C")]
+	]
+	for qb in boost_styles:
 		var qb_id: String = str(qb[0])
+		var bg_c: Color = qb[3]
+		var rim_c: Color = qb[4]
+		var lip_c: Color = qb[5]
 		var qb_col := VBoxContainer.new()
 		qb_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		qb_col.add_theme_constant_override("separation", 2)
-		var qbtn := ThemeManager.make_button("x0", 23, "stone", 18, str(qb[1]))
-		qbtn.add_theme_constant_override("icon_max_width", 52)
+		qb_col.add_theme_constant_override("separation", 4)
+		var qbtn := ThemeManager.make_button("x0", 22, "stone", 16, str(qb[1]))
+		var n_sb := StyleBoxFlat.new()
+		n_sb.bg_color = bg_c
+		n_sb.border_color = lip_c
+		n_sb.border_width_left = 2
+		n_sb.border_width_right = 2
+		n_sb.border_width_top = 2
+		n_sb.border_width_bottom = 6
+		n_sb.set_corner_radius_all(16)
+		n_sb.shadow_color = Color(0.0, 0.0, 0.0, 0.30)
+		n_sb.shadow_size = 4
+		n_sb.shadow_offset = Vector2(0, 2)
+		var p_sb := n_sb.duplicate() as StyleBoxFlat
+		p_sb.bg_color = bg_c.darkened(0.12)
+		p_sb.border_width_top = 4
+		p_sb.border_width_bottom = 2
+		qbtn.add_theme_stylebox_override("normal", n_sb)
+		qbtn.add_theme_stylebox_override("hover", n_sb)
+		qbtn.add_theme_stylebox_override("pressed", p_sb)
+		qbtn.add_theme_stylebox_override("focus", n_sb)
+		qbtn.add_theme_color_override("font_color", Color("#FFF9E6"))
+		qbtn.add_theme_color_override("font_outline_color", Color("#09111E"))
+		qbtn.add_theme_constant_override("outline_size", 4)
+		qbtn.add_theme_constant_override("icon_max_width", 48)
 		qbtn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		qbtn.custom_minimum_size = Vector2(96, maxf(96, ThemeManager.hit_min_units()))
+		# Üst parlak cam şeridi
+		var q_gloss := ColorRect.new()
+		q_gloss.color = Color(rim_c.r, rim_c.g, rim_c.b, 0.28)
+		q_gloss.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		q_gloss.set_anchors_preset(Control.PRESET_TOP_WIDE)
+		q_gloss.offset_left = 10
+		q_gloss.offset_right = -10
+		q_gloss.offset_top = 4
+		q_gloss.offset_bottom = 11
+		qbtn.add_child(q_gloss)
 		qbtn.pressed.connect(func() -> void: _on_booster_pressed(qb_id))
 		_quick_booster_btns[qb_id] = qbtn
 		qb_col.add_child(qbtn)
-		var qlbl := ThemeManager.make_label(str(qb[2]), 17, "text_main", true)
-		qlbl.modulate.a = 1.0
+		var qlbl := ThemeManager.make_label(str(qb[2]), 16, Color("#3D2B1E") if is_lt else Color("#E6EFFA"), true)
+		qlbl.add_theme_color_override("font_color", Color("#3D2B1E") if is_lt else Color("#E6EFFA"))
+		qlbl.add_theme_color_override("font_outline_color", Color("#FAF4E8") if is_lt else Color("#08111E"))
+		qlbl.add_theme_constant_override("outline_size", 3)
 		qlbl.clip_text = true
+		_quick_booster_lbls.append(qlbl)
 		qb_col.add_child(qlbl)
 		quick_boost_hb.add_child(qb_col)
 	tray_zone.add_child(quick_boost_hb)

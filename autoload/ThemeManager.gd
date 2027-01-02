@@ -1465,6 +1465,75 @@ static func was_recent_scroll_drag(window_ms: int = 120) -> bool:
 	return TouchScrollHelperScript.was_recent_drag(window_ms)
 
 
+var _tabular_font_cache: Dictionary = {}
+
+
+## Rakamları sabit genişlikli (tabular / tnum) ve ince koyu konturlu yapar (skor, altın, fiyat).
+func apply_tabular_num(lbl: Label, outline_sz: int = 3) -> Label:
+	if lbl == null:
+		return lbl
+	var base_f: Font = lbl.get_theme_font("font")
+	if base_f == null:
+		base_f = font_body
+	if base_f != null:
+		var fid: int = base_f.get_instance_id()
+		var tf: FontVariation = _tabular_font_cache.get(fid, null)
+		if tf == null:
+			tf = FontVariation.new()
+			tf.base_font = base_f
+			tf.opentype_features = {"tnum": 1}
+			_tabular_font_cache[fid] = tf
+		lbl.add_theme_font_override("font", tf)
+	if outline_sz > 0:
+		lbl.add_theme_color_override("font_outline_color", Color("#07101C"))
+		lbl.add_theme_constant_override("outline_size", outline_sz)
+		lbl.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.48))
+		lbl.add_theme_constant_override("shadow_offset_y", 2)
+	return lbl
+
+
+## Yarı-gerçekçi metalik kalıntı madalyonu içinde ikon döndürür (Ana Menü ve Pazar tek malzeme dili).
+func make_relic_medallion(icon_name: String, box_sz: int = 44, icon_sz: int = 24, rim_col: Color = Color("#D8B058"), icon_tint: Variant = "gold_light") -> PanelContainer:
+	var box := PanelContainer.new()
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.custom_minimum_size = Vector2(box_sz, box_sz)
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color("#112136").lerp(rim_col.darkened(0.68), 0.35)
+	sb.border_color = rim_col
+	sb.border_width_left = 1
+	sb.border_width_right = 1
+	sb.border_width_top = 2
+	sb.border_width_bottom = 3
+	sb.set_corner_radius_all(8)
+	sb.shadow_color = Color(0.0, 0.0, 0.0, 0.45)
+	sb.shadow_size = 3
+	sb.shadow_offset = Vector2(0, 2)
+	box.add_theme_stylebox_override("panel", sb)
+
+	var deco := Control.new()
+	deco.set_anchors_preset(Control.PRESET_FULL_RECT)
+	deco.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	deco.draw.connect(func() -> void:
+		var sz := deco.size
+		if sz.x < 10.0:
+			return
+		var c := sz * 0.5
+		deco.draw_circle(c, sz.x * 0.42, Color(rim_col.r, rim_col.g, rim_col.b, 0.16))
+		deco.draw_circle(c, sz.x * 0.25, Color(1.0, 0.98, 0.90, 0.10))
+		deco.draw_rect(Rect2(3.0, 2.0, sz.x - 6.0, maxf(3.0, sz.y * 0.18)), Color(1.0, 1.0, 1.0, 0.14), true)
+		deco.draw_rect(Rect2(3.0, sz.y - 5.0, sz.x - 6.0, 3.0), Color(0.0, 0.0, 0.0, 0.28), true)
+	)
+	box.add_child(deco)
+
+	var cc := CenterContainer.new()
+	cc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var ic := make_icon(icon_name, icon_sz, icon_tint)
+	ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cc.add_child(ic)
+	box.add_child(cc)
+	return box
+
+
 ## ScrollContainer'a parmakla basılı tutup aşağı/yukarı sürükleme (ve kaydırma çubuğunu gizleme) ekler.
 func enable_touch_scroll(scroll: ScrollContainer) -> void:
 	if scroll == null or not is_instance_valid(scroll):
@@ -1474,7 +1543,66 @@ func enable_touch_scroll(scroll: ScrollContainer) -> void:
 	scroll.set_meta("touch_scroll_enabled", true)
 	var helper: Node = TouchScrollHelperScript.new()
 	scroll.add_child(helper)
+	scroll.set_meta("_touch_scroll_helper", helper)
 	helper.call("attach", scroll)
+
+
+## ScrollContainer ve TouchScrollHelper iç sayacını aynı dikey konuma eşler (en üste atmayı önler).
+func sync_touch_scroll(scroll: ScrollContainer, target_y: int) -> void:
+	if scroll == null or not is_instance_valid(scroll):
+		return
+	var helper: Variant = scroll.get_meta("_touch_scroll_helper", null)
+	if helper != null and is_instance_valid(helper) and helper.has_method("set_scroll_vertical"):
+		helper.call("set_scroll_vertical", target_y)
+	else:
+		scroll.scroll_vertical = maxi(0, target_y)
+
+
+## Ödül kartının herhangi bir yerine dokunarak ödülü almayı sağlar (15px sürükleme korumalı).
+func bind_card_tap(card: Control, on_tap: Callable, drag_threshold_px: float = 15.0) -> void:
+	if card == null or not is_instance_valid(card):
+		return
+	card.mouse_filter = Control.MOUSE_FILTER_PASS
+	card.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	_set_card_children_pass(card)
+	card.gui_input.connect(func(ev: InputEvent) -> void:
+		if not (ev is InputEventMouseButton):
+			return
+		var mb: InputEventMouseButton = ev
+		if mb.button_index != MOUSE_BUTTON_LEFT:
+			return
+		if mb.pressed and not mb.is_echo():
+			card.set_meta("_card_tap_start", mb.position)
+			return
+		if mb.pressed:
+			return
+		var start_v: Variant = card.get_meta("_card_tap_start", Vector2.INF)
+		card.set_meta("_card_tap_start", Vector2.INF)
+		if not (start_v is Vector2) or (start_v as Vector2) == Vector2.INF:
+			return
+		if mb.canceled or was_recent_scroll_drag():
+			return
+		if mb.position.distance_to(start_v as Vector2) > drag_threshold_px:
+			return
+		if not Rect2(Vector2.ZERO, card.size).has_point(mb.position):
+			return
+		var now_ms: int = Time.get_ticks_msec()
+		if now_ms - int(card.get_meta("_card_tap_last_ms", -1000)) < 220:
+			return
+		card.set_meta("_card_tap_last_ms", now_ms)
+		card.accept_event()
+		if on_tap.is_valid():
+			on_tap.call()
+	)
+
+
+func _set_card_children_pass(root_ctrl: Control) -> void:
+	for ch in root_ctrl.get_children():
+		if ch is BaseButton or ch is LineEdit or ch is TextEdit:
+			continue
+		if ch is Control:
+			(ch as Control).mouse_filter = Control.MOUSE_FILTER_IGNORE
+			_set_card_children_pass(ch as Control)
 
 
 ## Panel/modal arkasındaki boş karartılmış alana dokununca pencereyi kapatır;

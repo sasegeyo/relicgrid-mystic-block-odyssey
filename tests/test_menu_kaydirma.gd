@@ -129,4 +129,10 @@ func _verify() -> void:
 	await create_timer(0.1).timeout
 	_check(MENU, "slide_to_page Ana Menüye döner")
 
+	# 8) Siyah 1 kare flaş koruması: _finish_page(true) aynı karede current_scene'i ağaçta tutar
+	current_scene._prepare_neighbor(-1)
+	current_scene._finish_page(true)
+	var no_black_frame := current_scene != null and current_scene.is_inside_tree() and current_scene.scene_file_path == SHOP
+	_pass_or_fail(no_black_frame, "Sayfa geçişi boş/siyah kare bırakmadan aynı karede tamamlanır")
+
 	quit(1 if failed else 0)

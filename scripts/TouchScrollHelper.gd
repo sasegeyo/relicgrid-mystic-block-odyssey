@@ -327,6 +327,13 @@ func _process(delta: float) -> void:
 				_fade_overlay.queue_redraw()
 
 
+func set_scroll_vertical(target_y: int) -> void:
+	if _scroll == null or not is_instance_valid(_scroll):
+		return
+	_velocity_y = 0.0
+	_apply_scroll(float(target_y))
+
+
 func _apply_scroll(target_y: float) -> void:
 	var vbar: VScrollBar = _scroll.get_v_scroll_bar()
 	var max_y: float = maxf(0.0, vbar.max_value - vbar.page) if vbar != null else 99999.0

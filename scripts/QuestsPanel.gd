@@ -187,13 +187,14 @@ func _make_quest_card(i: int, q: Dictionary) -> PanelContainer:
 		done_btn.disabled = true
 		bot_hb.add_child(done_btn)
 	elif done:
-		var claim_btn := ThemeManager.make_button("ÖDÜLÜ AL", 22, "amber_solid", 14, "gift")
-		claim_btn.custom_minimum_size = Vector2(170, 60)
-		claim_btn.pressed.connect(func() -> void:
+		var claim_quest := func() -> void:
 			if DailyQuests.claim(i):
 				AudioManager.play_purchase()
-		)
+		var claim_btn := ThemeManager.make_button("ÖDÜLÜ AL", 22, "amber_solid", 14, "gift")
+		claim_btn.custom_minimum_size = Vector2(170, 60)
+		claim_btn.pressed.connect(claim_quest)
 		bot_hb.add_child(claim_btn)
+		ThemeManager.bind_card_tap(card, claim_quest)
 	else:
 		var wait_lbl := ThemeManager.make_label("DEVAM EDİYOR", 17, "text_dim")
 		wait_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -233,12 +234,13 @@ func _make_bonus_card(claimed_n: int, total_n: int) -> PanelContainer:
 		done_btn.disabled = true
 		hb.add_child(done_btn)
 	elif bonus_ready:
-		var claim_btn := ThemeManager.make_button("AL", 24, "amber_solid", 14)
-		claim_btn.custom_minimum_size = Vector2(130, 64)
-		claim_btn.pressed.connect(func() -> void:
+		var claim_bonus := func() -> void:
 			if DailyQuests.claim_bonus():
 				AudioManager.play_purchase()
-		)
+		var claim_btn := ThemeManager.make_button("AL", 24, "amber_solid", 14)
+		claim_btn.custom_minimum_size = Vector2(130, 64)
+		claim_btn.pressed.connect(claim_bonus)
 		hb.add_child(claim_btn)
+		ThemeManager.bind_card_tap(card, claim_bonus)
 
 	return card

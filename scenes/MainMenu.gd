@@ -3,8 +3,8 @@ const RelicHall := preload("res://scripts/RelicHall.gd")
 ## Ana Menü: Tok ve sade arayüz, Pazar & Altın barı, 7 günlük rün şeridi
 ## ve son oynanan moda hızlı erişim.
 
-const DAY_LETTERS: Array = ["P", "S", "Ç", "P", "C", "C", "P"]
-const DAY_LETTERS_EN: Array = ["M", "T", "W", "T", "F", "S", "S"] # Türkçe dışındaki dillerde haftanın günleri
+const DAY_LETTERS: Array = ["Pzt", "Sal", "Çar", "Per", "Cum", "Cmt", "Paz"]
+const DAY_LETTERS_EN: Array = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] # Türkçe dışındaki dillerde haftanın günleri
 
 const QuestsPanelScript := preload("res://scripts/QuestsPanel.gd")
 const ScenePreloaderScript := preload("res://scripts/ScenePreloader.gd")
@@ -244,6 +244,8 @@ func _process(delta: float) -> void:
 
 
 func _apply_tall_screen_balance() -> void:
+	if not is_inside_tree():
+		return
 	var margin: MarginContainer = get_node_or_null("SafeMargin")
 	if margin == null:
 		return
@@ -265,25 +267,28 @@ func _rebuild_menu() -> void:
 		_exit_modal.queue_free()
 		_exit_modal = null
 
-	# 1) SADE ÜST BAR (Sadece 3 öğe: Altın + Pazar + Ayarlar)
+	# 1) SADE ÜST BAR (Metalik kalıntı dilinde Altın + Pazar + Arkadaşlar + Ayarlar)
 	var top_bar := HBoxContainer.new()
 	top_bar.add_theme_constant_override("separation", 10)
-	var coin_p: PanelContainer = ThemeManager.make_coin_pill(GameState.coins, 22)["panel"]
-	coin_p.custom_minimum_size = Vector2(124, 60)
+	var coin_data: Dictionary = ThemeManager.make_coin_pill(GameState.coins, 22)
+	var coin_p: PanelContainer = coin_data["panel"]
+	var coin_l: Label = coin_data["label"]
+	ThemeManager.apply_tabular_num(coin_l, 0 if ThemeManager.is_light_theme() else 3)
+	coin_p.custom_minimum_size = Vector2(132, 58)
 	top_bar.add_child(coin_p)
 
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top_bar.add_child(spacer)
 
-	var shop_btn := ThemeManager.make_button(ThemeManager.t("shop"), 20, "amber_solid", 16, "shop")
-	shop_btn.custom_minimum_size = Vector2(132, 60)
+	var shop_btn := ThemeManager.make_button(ThemeManager.t("shop"), 19, "amber_solid", 10, "shop")
+	shop_btn.custom_minimum_size = Vector2(132, 58)
 	shop_btn.pressed.connect(_open_shop)
 	_shop_btn = shop_btn
 	top_bar.add_child(shop_btn)
 
-	var friends_btn := ThemeManager.make_button("", 22, "emerald", 16, "share")
-	friends_btn.custom_minimum_size = Vector2(60, 60)
+	var friends_btn := ThemeManager.make_button("", 22, "stone", 10, "share")
+	friends_btn.custom_minimum_size = Vector2(58, 58)
 	friends_btn.tooltip_text = ThemeManager.localize("ARKADAŞLAR")
 	friends_btn.pressed.connect(func() -> void:
 		if _active_overlay != null and is_instance_valid(_active_overlay):
@@ -299,8 +304,8 @@ func _rebuild_menu() -> void:
 	)
 	top_bar.add_child(friends_btn)
 
-	var settings_btn := ThemeManager.make_button("", 22, "stone", 16, "settings")
-	settings_btn.custom_minimum_size = Vector2(60, 60)
+	var settings_btn := ThemeManager.make_button("", 22, "stone", 10, "settings")
+	settings_btn.custom_minimum_size = Vector2(58, 58)
 	settings_btn.pressed.connect(func() -> void:
 		if _active_overlay != null and is_instance_valid(_active_overlay):
 			return
@@ -316,43 +321,147 @@ func _rebuild_menu() -> void:
 	top_bar.add_child(settings_btn)
 	main_vbox.add_child(top_bar)
 
-	# 2) MERKEZ ODAK: HARAKETLİ 2 ALTIN ORAN HALKASI ORTASINDA RELICGRID LOGOSU (TAM ORTALI)
+	# 2) BİRLEŞİK BAŞLIK + REKABETÇİ STATÜ KARTI (İlk saniyede: Rekor · Lig/Sıralama · Seri · VIP)
 	var hero_vb := VBoxContainer.new()
 	hero_vb.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	hero_vb.alignment = BoxContainer.ALIGNMENT_CENTER
-	hero_vb.add_theme_constant_override("separation", 10)
+	hero_vb.add_theme_constant_override("separation", 8)
 
-	var title_lbl := ThemeManager.make_title("RelicGrid", 54, Color("#FFF0C2"), false)
-	title_lbl.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
-	title_lbl.add_theme_color_override("font_outline_color", Color("#102421"))
-	title_lbl.add_theme_constant_override("outline_size", 7)
-	hero_vb.add_child(RelicHall.make(RelicHall.Hall.SANCTUARY, 280, title_lbl))
+	var hero_inner := VBoxContainer.new()
+	hero_inner.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hero_inner.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	hero_inner.alignment = BoxContainer.ALIGNMENT_END
+	hero_inner.add_theme_constant_override("separation", 10)
 
-	# Rekor rozeti
-	var best_val: int = maxi(GameState.best_normal_endless, GameState.best_special_endless)
-	var best_center := CenterContainer.new()
-	var best_pill := _make_flat_card()
-	var bp_hb := HBoxContainer.new()
-	bp_hb.add_theme_constant_override("separation", 8)
-	bp_hb.add_child(ThemeManager.make_icon("trophy", 22, "gold_light"))
-	bp_hb.add_child(ThemeManager.make_label("%s: %d" % [ThemeManager.localize("EN İYİ"), best_val], 20, "gold_light", true))
-	if GameState.vip:
-		var vip_tag := ThemeManager.make_label("· ★ VIP", 18, Color("#FDE047"), true)
-		bp_hb.add_child(vip_tag)
+	var title_box := VBoxContainer.new()
+	title_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	title_box.alignment = BoxContainer.ALIGNMENT_CENTER
+	title_box.add_theme_constant_override("separation", 2)
+
+	var title_lbl := ThemeManager.make_title("RelicGrid", 52, Color("#FFF0C2"), false)
+	title_lbl.add_theme_color_override("font_outline_color", Color("#08131E"))
+	title_lbl.add_theme_constant_override("outline_size", 6)
+	title_box.add_child(title_lbl)
+
 	if GameState.player_title != "":
-		var title_tag := ThemeManager.make_label("· ✦ %s" % ThemeManager.localize(GameState.player_title), 16, "accent_secondary", true)
-		bp_hb.add_child(title_tag)
-	best_pill.add_child(bp_hb)
-	best_center.add_child(best_pill)
-	hero_vb.add_child(best_center)
+		var sub_title := ThemeManager.make_label("✦ %s" % ThemeManager.localize(GameState.player_title), 15, Color("#5EEAD4"), false)
+		sub_title.add_theme_color_override("font_outline_color", Color("#07101C"))
+		sub_title.add_theme_constant_override("outline_size", 3)
+		title_box.add_child(sub_title)
+	hero_inner.add_child(title_box)
+
+	# Kart içine gömülü rekabetçi statü şeridi: EN İYİ + LİG/SIRALAMA + SERİ + VIP
+	var status_dock := PanelContainer.new()
+	var sdsb := StyleBoxFlat.new()
+	sdsb.bg_color = Color(0.04, 0.09, 0.14, 0.84)
+	sdsb.border_color = Color(0.79, 0.64, 0.36, 0.58)
+	sdsb.set_border_width_all(1)
+	sdsb.border_width_top = 2
+	sdsb.set_corner_radius_all(10)
+	sdsb.content_margin_left = 12
+	sdsb.content_margin_right = 12
+	sdsb.content_margin_top = 8
+	sdsb.content_margin_bottom = 8
+	status_dock.add_theme_stylebox_override("panel", sdsb)
+
+	var status_hb := HBoxContainer.new()
+	status_hb.add_theme_constant_override("separation", 10)
+	status_hb.alignment = BoxContainer.ALIGNMENT_CENTER
+
+	# Rekor
+	var best_val: int = maxi(GameState.best_normal_endless, GameState.best_special_endless)
+	var best_hb := HBoxContainer.new()
+	best_hb.add_theme_constant_override("separation", 5)
+	best_hb.add_child(ThemeManager.make_icon("trophy", 19, Color("#F5C443")))
+	var best_lbl := ThemeManager.make_label("%s: %d" % [ThemeManager.localize("EN İYİ"), best_val], 17, Color("#FFE799"), false)
+	ThemeManager.apply_tabular_num(best_lbl, 3)
+	best_hb.add_child(best_lbl)
+	status_hb.add_child(best_hb)
+
+	var div1 := ColorRect.new()
+	div1.color = Color(1.0, 1.0, 1.0, 0.16)
+	div1.custom_minimum_size = Vector2(1, 20)
+	status_hb.add_child(div1)
+
+	# Lig & Sıralama (ör: Altın · #4)
+	var tier_idx: int = clampi(GameState.cohort_tier_index, 0, GameState.LEAGUE_TIERS.size() - 1)
+	var tier_info: Dictionary = GameState.LEAGUE_TIERS[tier_idx]
+	var league_rank: int = GameState.compute_player_rank_in_cohort(GameState.weekly_key, tier_idx, GameState.weekly_points)
+	var tier_col: Color = tier_info.get("accent", Color("#F5C443"))
+	var league_hb := HBoxContainer.new()
+	league_hb.add_theme_constant_override("separation", 5)
+	league_hb.add_child(ThemeManager.make_icon("medal", 18, tier_col))
+	var league_lbl := ThemeManager.make_label("%s · #%d" % [ThemeManager.localize(str(tier_info["name"])), league_rank], 16, tier_col.lightened(0.22), false)
+	ThemeManager.apply_tabular_num(league_lbl, 3)
+	league_hb.add_child(league_lbl)
+	status_hb.add_child(league_hb)
+
+	var div2 := ColorRect.new()
+	div2.color = Color(1.0, 1.0, 1.0, 0.16)
+	div2.custom_minimum_size = Vector2(1, 20)
+	status_hb.add_child(div2)
+
+	# Seri alevi
+	var streak_hb := HBoxContainer.new()
+	streak_hb.add_theme_constant_override("separation", 4)
+	streak_hb.add_child(ThemeManager.make_icon("flame", 18, Color("#FB923C") if GameState.daily_streak > 0 else Color("#64748B")))
+	var st_lbl := ThemeManager.make_label("%d" % GameState.daily_streak, 16, Color("#FED7AA") if GameState.daily_streak > 0 else Color("#94A3B8"), false)
+	ThemeManager.apply_tabular_num(st_lbl, 3)
+	streak_hb.add_child(st_lbl)
+	status_hb.add_child(streak_hb)
+
+	if GameState.vip:
+		var vip_pill := PanelContainer.new()
+		var vsb := StyleBoxFlat.new()
+		vsb.bg_color = Color("#4C1D95")
+		vsb.border_color = Color("#FACC15")
+		vsb.set_border_width_all(1)
+		vsb.set_corner_radius_all(7)
+		vsb.content_margin_left = 7
+		vsb.content_margin_right = 7
+		vsb.content_margin_top = 2
+		vsb.content_margin_bottom = 2
+		vip_pill.add_theme_stylebox_override("panel", vsb)
+		var vip_tag := ThemeManager.make_label("★ VIP", 14, Color("#FDE047"), true)
+		ThemeManager.apply_tabular_num(vip_tag, 2)
+		vip_pill.add_child(vip_tag)
+		status_hb.add_child(vip_pill)
+
+	status_dock.add_child(status_hb)
+	hero_inner.add_child(status_dock)
+	hero_vb.add_child(RelicHall.make(RelicHall.Hall.SANCTUARY, 248, hero_inner))
 	main_vbox.add_child(hero_vb)
 
-	# 3) ANA BUTON: SONSUZ MOD (ara verildiğinde kaldığı yerden anında devam eder!)
+	# 3) ANA AKSİYON (Rekabetçi Dereceli başlatma) + TEK ÇERÇEVELİ SEGMENT MOD SEÇİCİ
 	var action_vb := VBoxContainer.new()
-	action_vb.add_theme_constant_override("separation", 14)
+	action_vb.add_theme_constant_override("separation", 12)
 
-	var play := ThemeManager.make_button("OYNA", 42, "emerald", 32, "play")
-	play.custom_minimum_size = Vector2(0, 116)
+	var play := ThemeManager.make_button("OYNA", 36, "emerald", 14, "play")
+	play.custom_minimum_size = Vector2(0, 108)
+	var play_sb := StyleBoxFlat.new()
+	play_sb.bg_color = Color("#1A6B54")
+	play_sb.border_color = Color("#2DD4BF")
+	play_sb.border_width_left = 2
+	play_sb.border_width_right = 2
+	play_sb.border_width_top = 2
+	play_sb.border_width_bottom = 5
+	play_sb.set_corner_radius_all(12)
+	play_sb.shadow_color = Color(0.0, 0.0, 0.0, 0.36)
+	play_sb.shadow_size = 6
+	play_sb.shadow_offset = Vector2(0, 3)
+	var play_hover := play_sb.duplicate() as StyleBoxFlat
+	play_hover.bg_color = Color("#218065")
+	var play_press := play_sb.duplicate() as StyleBoxFlat
+	play_press.bg_color = Color("#145240")
+	play_press.border_width_top = 4
+	play_press.border_width_bottom = 2
+	play.add_theme_stylebox_override("normal", play_sb)
+	play.add_theme_stylebox_override("hover", play_hover)
+	play.add_theme_stylebox_override("pressed", play_press)
+	play.add_theme_stylebox_override("focus", play_sb)
+	play.add_theme_color_override("font_color", Color("#FFF9E6"))
+	play.add_theme_color_override("font_outline_color", Color("#061310"))
+	play.add_theme_constant_override("outline_size", 5)
 	play.pressed.connect(func() -> void:
 		AudioManager.play_pickup()
 		GameState.active_mode = _selected_mode as GameState.PlayMode
@@ -362,30 +471,69 @@ func _rebuild_menu() -> void:
 		ThemeManager.change_scene_smooth("res://scenes/GameScene.tscn")
 	)
 	action_vb.add_child(play)
+
+	# Tek çerçeve içinde segment kontrol: NORMAL | ÖZEL (başlatma ile mod seçimi karışmaz)
+	var seg_shell := PanelContainer.new()
+	var seg_sb := StyleBoxFlat.new()
+	var is_lt: bool = ThemeManager.is_light_theme()
+	seg_sb.bg_color = Color("#DDD5C5") if is_lt else Color("#0B1626")
+	seg_sb.border_color = Color("#B5A48A") if is_lt else Color("#284363")
+	seg_sb.set_border_width_all(2)
+	seg_sb.set_corner_radius_all(10)
+	seg_sb.content_margin_left = 4
+	seg_sb.content_margin_right = 4
+	seg_sb.content_margin_top = 4
+	seg_sb.content_margin_bottom = 4
+	seg_shell.add_theme_stylebox_override("panel", seg_sb)
+
 	var modes := HBoxContainer.new()
-	modes.alignment = BoxContainer.ALIGNMENT_CENTER
-	modes.add_theme_constant_override("separation", 12)
-	action_vb.add_child(modes)
+	modes.add_theme_constant_override("separation", 4)
+	seg_shell.add_child(modes)
+	action_vb.add_child(seg_shell)
+
 	var options := {GameState.PlayMode.MODE_NORMAL_ENDLESS: "NORMAL", GameState.PlayMode.MODE_SPECIAL_ENDLESS: "ÖZEL"}
 	for mode in options:
 		var selected: bool = mode == _selected_mode
-		var chip := ThemeManager.make_button(options[mode], 21, "purple" if selected else "stone", 30, "check" if selected else "infinity")
-		chip.custom_minimum_size = Vector2(232, 68)
+		var chip := ThemeManager.make_button(options[mode], 19, "stone", 8, "check" if selected else "")
+		chip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		chip.custom_minimum_size = Vector2(0, 52)
+		var csb := StyleBoxFlat.new()
+		if selected:
+			csb.bg_color = Color("#1F475E") if not is_lt else Color("#216354")
+			csb.border_color = Color("#E8B94B")
+			csb.border_width_left = 1
+			csb.border_width_right = 1
+			csb.border_width_top = 1
+			csb.border_width_bottom = 3
+			csb.set_corner_radius_all(7)
+			chip.add_theme_color_override("font_color", Color("#FFF6D6"))
+			chip.add_theme_color_override("font_outline_color", Color("#07101C"))
+			chip.add_theme_constant_override("outline_size", 3)
+		else:
+			csb.bg_color = Color(0, 0, 0, 0)
+			csb.set_border_width_all(0)
+			csb.set_corner_radius_all(7)
+			chip.add_theme_color_override("font_color", Color("#5B4E3F") if is_lt else Color("#8EA6C2"))
+		chip.add_theme_stylebox_override("normal", csb)
+		chip.add_theme_stylebox_override("hover", csb)
+		chip.add_theme_stylebox_override("pressed", csb)
+		chip.add_theme_stylebox_override("focus", csb)
 		chip.pressed.connect(_select_mode.bind(mode))
 		modes.add_child(chip)
+
 	if _selected_mode == GameState.PlayMode.CAMPAIGN:
-		play.text += " · " + ThemeManager.localize("Macera %d") % _selected_stage
+		play.text = ThemeManager.localize("OYNA") + " · " + ThemeManager.localize("Macera %d") % _selected_stage
 	elif _selected_mode == GameState.PlayMode.DAILY_MOSAIC:
-		play.text += " · " + ThemeManager.t("daily")
+		play.text = ThemeManager.localize("OYNA") + " · " + ThemeManager.t("daily")
 	else:
 		var saved := BoardSaveManager.load_run(_selected_mode)
-		var action := "OYNA" if saved.is_empty() else "DEVAM ET"
-		play.text = ThemeManager.localize(options[_selected_mode]) + " · " + ThemeManager.localize(action)
+		var action := "LİG OYNA" if saved.is_empty() else "DEVAM ET"
+		play.text = ThemeManager.localize(action) + " · " + ThemeManager.localize(options[_selected_mode])
 
-	# 2'li temiz yan modlar: MACERA + GÜNLÜK
+	# 2'li temiz yan modlar: MACERA + GÜNLÜK (tek metalik dil)
 	var sub_grid := GridContainer.new()
 	sub_grid.columns = 2
-	sub_grid.add_theme_constant_override("h_separation", 14)
+	sub_grid.add_theme_constant_override("h_separation", 12)
 
 	var btn_camp := _make_mode_button("%s%d/%d" % [ThemeManager.t("adventure_prefix"), GameState.unlocked_stage, GameState.MAX_CAMPAIGN_STAGE], "sword", "emerald", func() -> void:
 		GameState.campaign_page = int((GameState.unlocked_stage - 1) / 20)
@@ -401,7 +549,7 @@ func _rebuild_menu() -> void:
 	sub_grid.add_child(btn_daily)
 	action_vb.add_child(sub_grid)
 
-	# 7 Günlük Mozaik Rün Şeridi (kompakt seri takibi + tıklanınca Günlük Bulmaca kısayolu)
+	# 7 Günlük Mozaik: açık gün kısaltmaları (Pzt..Paz) + haftalık ödül eşik çubuğu
 	var mosaic_card := _make_flat_card()
 	mosaic_card.mouse_filter = Control.MOUSE_FILTER_STOP
 	mosaic_card.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
@@ -414,38 +562,64 @@ func _rebuild_menu() -> void:
 	)
 	var mosaic_vb := VBoxContainer.new()
 	mosaic_vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	mosaic_vb.add_theme_constant_override("separation", 4)
+	mosaic_vb.add_theme_constant_override("separation", 6)
 	var mosaic_head := HBoxContainer.new()
 	mosaic_head.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var mosaic_title := ThemeManager.make_label("HAFTALIK MOZAİK", 15, "gold_light")
 	mosaic_title.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	mosaic_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	mosaic_head.add_child(mosaic_title)
+	var week_done_cnt: int = 0
+	for d_lit in GameState.mosaic_week_days:
+		if bool(d_lit):
+			week_done_cnt += 1
+	var goal_txt: String = "%s %d/7" % [ThemeManager.localize("Haftalık hedef"), week_done_cnt]
 	if GameState.daily_streak > 0:
-		var streak_lbl := ThemeManager.make_label(ThemeManager.localize("%d gün seri") % GameState.daily_streak, 14, "text_dim")
-		streak_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		mosaic_head.add_child(streak_lbl)
+		goal_txt += " · " + (ThemeManager.localize("%d gün seri") % GameState.daily_streak)
+	var streak_lbl := ThemeManager.make_label(goal_txt, 14, "accent_secondary" if week_done_cnt >= 7 else "text_dim")
+	ThemeManager.apply_tabular_num(streak_lbl, 0 if is_lt else 2)
+	streak_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	mosaic_head.add_child(streak_lbl)
 	mosaic_vb.add_child(mosaic_head)
+
+	# Haftalık ödül / eşik çubuğu
+	var week_bar := ProgressBar.new()
+	week_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	week_bar.min_value = 0.0
+	week_bar.max_value = 7.0
+	week_bar.value = float(week_done_cnt)
+	week_bar.show_percentage = false
+	week_bar.custom_minimum_size = Vector2(0, 8)
+	var wb_bg := StyleBoxFlat.new()
+	wb_bg.bg_color = Color("#C9BFA9") if is_lt else Color("#0B1624")
+	wb_bg.set_corner_radius_all(4)
+	var wb_fill := StyleBoxFlat.new()
+	wb_fill.bg_color = Color("#2DD4BF") if week_done_cnt < 7 else Color("#F5C443")
+	wb_fill.set_corner_radius_all(4)
+	week_bar.add_theme_stylebox_override("background", wb_bg)
+	week_bar.add_theme_stylebox_override("fill", wb_fill)
+	mosaic_vb.add_child(week_bar)
+
 	_mosaic_strip = Control.new()
 	_mosaic_strip.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_mosaic_strip.custom_minimum_size = Vector2(0, 62)
+	_mosaic_strip.custom_minimum_size = Vector2(0, 72)
 	_mosaic_strip.draw.connect(_draw_weekly_mosaic_strip)
 	mosaic_vb.add_child(_mosaic_strip)
 	mosaic_card.add_child(mosaic_vb)
 	action_vb.add_child(mosaic_card)
 	main_vbox.add_child(action_vb)
 
-	# Uzun ekranlarda (ör. 20:9) aksiyon bloğu ile alt menü arasında dengeli nefes alanı
+	# Uzun ekranlarda dengeli nefes alanı
 	var mid_spacer := Control.new()
 	mid_spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	mid_spacer.size_flags_stretch_ratio = 0.25
+	mid_spacer.size_flags_stretch_ratio = 0.20
 	main_vbox.add_child(mid_spacer)
 
-	# 4) ALT GEZİNTİ ÇUBUĞU (5 eşit simetrik sekme: Görev · Sezon · Lig · Klan · Profil)
+	# 4) ALT GEZİNTİ ÇUBUĞU — Tek metalik/koyu dil + kırmızı ünlem alan sekmeye aktif odak parıltısı
 	var nav_bar := HBoxContainer.new()
-	nav_bar.add_theme_constant_override("separation", 10)
+	nav_bar.add_theme_constant_override("separation", 8)
 
-	var nav_quest := _make_nav_tab("quest", "emerald", DailyQuests.get_claimable_count(), func() -> void:
+	var nav_quest := _make_nav_tab("quest", "stone", DailyQuests.get_claimable_count(), func() -> void:
 		if _active_overlay != null and is_instance_valid(_active_overlay):
 			return
 		var panel: Control = QuestsPanelScript.new()
@@ -458,22 +632,22 @@ func _rebuild_menu() -> void:
 	)
 	nav_bar.add_child(nav_quest)
 
-	var nav_pass := _make_nav_tab("medal", "gold", BattlePass.get_claimable_count(), func() -> void:
+	var nav_pass := _make_nav_tab("medal", "stone", BattlePass.get_claimable_count(), func() -> void:
 		ThemeManager.change_scene_smooth("res://scenes/BattlePassScene.tscn")
 	)
 	nav_bar.add_child(nav_pass)
 
 	var league_badge: Dictionary = GameState.get_league_badge_info()
-	var nav_league := _make_nav_tab("trophy", "purple", int(league_badge.get("count", 0)), func() -> void:
+	var nav_league := _make_nav_tab("trophy", "stone", int(league_badge.get("count", 0)), func() -> void:
 		ThemeManager.change_scene_smooth("res://scenes/WeeklyCohort.tscn")
 	, str(league_badge.get("text", "")))
 	nav_bar.add_child(nav_league)
 
-	var nav_clan := _make_nav_tab("star", "emerald", GameState.get_claimable_clan_chest_count(), _open_clan)
+	var nav_clan := _make_nav_tab("star", "stone", GameState.get_claimable_clan_chest_count(), _open_clan)
 	_nav_clan_btn = nav_clan.get_child(0) as Button
 	nav_bar.add_child(nav_clan)
 
-	var nav_ach := _make_nav_tab("flame", "amber_solid", GameState.get_unclaimed_achievement_count(), func() -> void:
+	var nav_ach := _make_nav_tab("flame", "stone", GameState.get_unclaimed_achievement_count(), func() -> void:
 		if _active_overlay != null and is_instance_valid(_active_overlay):
 			return
 		var ap: Control = AchievementsPanelScript.new()
@@ -489,40 +663,69 @@ func _rebuild_menu() -> void:
 
 	# 5) REKLAM YER TUTUCU (NO ADS alındığında kalıcı gizlenir)
 	if not GameState.no_ads:
-		var ad_bar := ThemeManager.make_button("REKLAM  ·  NO ADS", 17, "stone", 12, "noads")
-		ad_bar.custom_minimum_size = Vector2(0, 52)
+		var ad_bar := ThemeManager.make_button("REKLAM  ·  NO ADS", 16, "stone", 10, "noads")
+		ad_bar.custom_minimum_size = Vector2(0, 48)
 		ad_bar.pressed.connect(_open_shop)
 		main_vbox.add_child(ad_bar)
 
 	_build_exit_confirm_modal()
 
 
-func _make_nav_tab(icon_name: String, variant: String, badge_count: int, on_press: Callable, badge_text: String = "") -> Control:
+func _make_nav_tab(icon_name: String, _variant: String, badge_count: int, on_press: Callable, badge_text: String = "") -> Control:
 	var names: Dictionary = {"quest": "GÖREV", "medal": "SEZON", "trophy": "LİG", "star": "KLAN", "flame": "BAŞARIM"}
+	var has_alert: bool = badge_count > 0 or badge_text != ""
+	var is_lt: bool = ThemeManager.is_light_theme()
 	var col := VBoxContainer.new()
 	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	col.add_theme_constant_override("separation", 4)
-	var b := ThemeManager.make_button("", 28, variant, 26, icon_name)
+	var b := ThemeManager.make_button("", 28, "stone", 10, icon_name)
 	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	b.custom_minimum_size = Vector2(0, 74)
+	b.custom_minimum_size = Vector2(0, 70)
+
+	# Tek metalik/koyu dil; kırmızı ünlem alan sekmeye altın-turkuaz aktif odak vurgusu
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = (Color("#E4D8C4") if is_lt else Color("#15253B")) if has_alert else (Color("#DDD4C3") if is_lt else Color("#101D2E"))
+	sb.border_color = Color("#E8B94B") if has_alert else (Color("#B4A48A") if is_lt else Color("#2A4260"))
+	sb.border_width_left = 2 if has_alert else 1
+	sb.border_width_right = 2 if has_alert else 1
+	sb.border_width_top = 2 if has_alert else 1
+	sb.border_width_bottom = 4 if has_alert else 3
+	sb.set_corner_radius_all(10)
+	if has_alert:
+		sb.shadow_color = Color(0.91, 0.72, 0.29, 0.28)
+		sb.shadow_size = 6
+	var psb := sb.duplicate() as StyleBoxFlat
+	psb.bg_color = sb.bg_color.darkened(0.10)
+	psb.border_width_bottom = 2
+	b.add_theme_stylebox_override("normal", sb)
+	b.add_theme_stylebox_override("hover", sb)
+	b.add_theme_stylebox_override("pressed", psb)
+	b.add_theme_stylebox_override("focus", sb)
 	col.add_child(b)
-	col.add_child(ThemeManager.make_label(str(names.get(icon_name, "")), 17, "text_main", true))
+
+	var lbl := ThemeManager.make_label(str(names.get(icon_name, "")), 17, Color("#FDE68A") if (has_alert and not is_lt) else "text_main", true)
+	col.add_child(lbl)
 	b.pressed.connect(func() -> void:
 		AudioManager.play_sfx("ui_click")
 		on_press.call()
 	)
-	if badge_count > 0 or badge_text != "":
+	if has_alert:
 		b.add_child(_make_badge(badge_count, badge_text))
+		if not ThemeManager.reduced_motion and DisplayServer.get_name() != "headless":
+			b.resized.connect(func() -> void: b.pivot_offset = b.size * 0.5)
+			var tw := b.create_tween().set_loops()
+			tw.tween_property(b, "scale", Vector2(1.045, 1.045), 0.85).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+			tw.tween_property(b, "scale", Vector2.ONE, 0.85).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	return col
 
 
 func _make_mode_button(txt: String, icon_name: String, variant: String, on_press: Callable) -> Button:
-	var b := ThemeManager.make_button(txt, 24, variant, 18, icon_name)
-	b.custom_minimum_size = Vector2(0, 82)
+	var b := ThemeManager.make_button(txt, 22, variant, 10, icon_name)
+	b.custom_minimum_size = Vector2(0, 74)
 	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	b.clip_text = true
 	b.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	ThemeManager.autofit_text(b, 24, 15)
+	ThemeManager.autofit_text(b, 22, 15)
 	b.pressed.connect(func() -> void:
 		AudioManager.play_sfx("ui_click")
 		on_press.call()
@@ -543,26 +746,27 @@ func _make_badge(n: int, label_override: String = "") -> Control:
 	badge.add_theme_stylebox_override("panel", sb)
 	badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var txt: String = label_override if label_override != "" else str(n)
-	badge.add_child(ThemeManager.make_label(txt, 15, Color.WHITE, true))
+	badge.add_child(ThemeManager.apply_tabular_num(ThemeManager.make_label(txt, 14, Color.WHITE, true), 2))
 	badge.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	badge.offset_left = -20
 	badge.offset_top = -10
 	return badge
 
 
-## İnce taş kenarlı düz kart (istatistik ve mozaik için).
+## İnce metalik kenarlı düz kart (haftalık mozaik için).
 func _make_flat_card() -> PanelContainer:
 	var td: Dictionary = ThemeManager.get_theme_data()
+	var is_lt: bool = ThemeManager.is_light_theme()
 	var p := PanelContainer.new()
 	var sb := StyleBoxFlat.new()
-	sb.bg_color = td["card_bg"]
-	sb.border_color = td["border_stone"]
-	sb.set_border_width_all(3)
-	sb.set_corner_radius_all(22)
-	sb.content_margin_left = 16
-	sb.content_margin_right = 16
-	sb.content_margin_top = 12
-	sb.content_margin_bottom = 12
+	sb.bg_color = td["card_bg"] if is_lt else Color("#111E2F")
+	sb.border_color = td["border_stone"] if is_lt else Color("#284160")
+	sb.set_border_width_all(2)
+	sb.set_corner_radius_all(12)
+	sb.content_margin_left = 14
+	sb.content_margin_right = 14
+	sb.content_margin_top = 10
+	sb.content_margin_bottom = 10
 	p.add_theme_stylebox_override("panel", sb)
 	return p
 
@@ -626,31 +830,46 @@ func _build_exit_confirm_modal() -> void:
 func _draw_mystic_backdrop() -> void:
 	var td: Dictionary = ThemeManager.get_theme_data()
 	var sz: Vector2 = _backdrop_canvas.size
+	var is_lt: bool = ThemeManager.is_light_theme()
 	_backdrop_canvas.draw_rect(Rect2(Vector2.ZERO, sz), td["bg_deep"], true)
+
+	# Turnuva lobisi derinliği: düşük opaklıklı taktik ızgara + kesik çapraz çizgiler + kalıntı kenar ışığı
+	var grid_col := Color(0.28, 0.22, 0.14, 0.055) if is_lt else Color(0.25, 0.72, 0.78, 0.055)
+	var step := 48.0
+	var x := step
+	while x < sz.x:
+		_backdrop_canvas.draw_line(Vector2(x, 0.0), Vector2(x, sz.y), grid_col, 1.0)
+		x += step
+	var y := step
+	while y < sz.y:
+		_backdrop_canvas.draw_line(Vector2(0.0, y), Vector2(sz.x, y), grid_col, 1.0)
+		y += step
+
+	# İnce kesik çapraz turnuva çizgileri
+	var dash_col := Color(0.68, 0.50, 0.22, 0.07) if is_lt else Color(0.91, 0.72, 0.29, 0.065)
+	_backdrop_canvas.draw_dashed_line(Vector2(0.0, sz.y * 0.24), Vector2(sz.x, sz.y * 0.06), dash_col, 1.5, 14.0)
+	_backdrop_canvas.draw_dashed_line(Vector2(0.0, sz.y * 0.78), Vector2(sz.x, sz.y * 0.62), dash_col, 1.5, 14.0)
+
+	# Üst ve kenar kalıntı ışığı (bekleme değil turnuva lobisi atmosferi)
+	var rim_gold := Color(0.91, 0.72, 0.29, 0.10 if not is_lt else 0.08)
+	var rim_teal := Color(0.18, 0.83, 0.75, 0.08 if not is_lt else 0.05)
+	_backdrop_canvas.draw_circle(Vector2(sz.x * 0.5, -60.0), sz.x * 0.58, rim_teal)
+	_backdrop_canvas.draw_rect(Rect2(0.0, 0.0, 3.0, sz.y), rim_gold, true)
+	_backdrop_canvas.draw_rect(Rect2(sz.x - 3.0, 0.0, 3.0, sz.y), rim_gold, true)
+	_backdrop_canvas.draw_rect(Rect2(0.0, 0.0, sz.x, 3.0), rim_teal, true)
+
 	if ThemeManager.reduced_motion:
 		return
-
-	if bool(td.get("clay", false)):
-		var dark: bool = not bool(td.get("is_light", true))
-		var g: Color = Color("#BFE3A0") if not dark else Color("#36503F")
-		ClayArt.hill(_backdrop_canvas, Vector2(sz.x * 0.15, sz.y + 40), sz.x * 0.9, 190.0, g.darkened(0.05))
-		ClayArt.hill(_backdrop_canvas, Vector2(sz.x * 0.85, sz.y + 60), sz.x * 0.9, 210.0, g)
-		if not dark:
-			var drift: float = fmod(_time_acc * 8.0, sz.x + 200.0)
-			ClayArt.cloud(_backdrop_canvas, Vector2(fmod(120.0 + drift, sz.x + 200.0) - 100.0, sz.y * 0.08), 70.0)
-			ClayArt.cloud(_backdrop_canvas, Vector2(fmod(sz.x * 0.7 + drift * 0.6, sz.x + 200.0) - 100.0, sz.y * 0.3), 56.0)
-		return
-	var center := Vector2(sz.x * 0.5, sz.y * 0.21)
-	var wave: float = sin(_time_acc * 1.2) * 6.0
-	_backdrop_canvas.draw_arc(center, 175.0 + wave, 0.0, TAU, 48, Color(0.96, 0.62, 0.04, 0.06), 2.0, true)
-	var sec_col: Color = td["accent_secondary"]
-	_backdrop_canvas.draw_arc(center, 250.0 - wave, 0.0, TAU, 64, Color(sec_col.r, sec_col.g, sec_col.b, 0.05), 1.5, true)
+	var center := Vector2(sz.x * 0.5, sz.y * 0.22)
+	var wave: float = sin(_time_acc * 1.1) * 5.0
+	_backdrop_canvas.draw_arc(center, 185.0 + wave, 0.0, TAU, 56, Color(0.91, 0.72, 0.29, 0.07), 1.6, true)
+	_backdrop_canvas.draw_arc(center, 260.0 - wave, 0.0, TAU, 64, Color(0.18, 0.83, 0.75, 0.055), 1.2, true)
 
 
 func _draw_weekly_mosaic_strip() -> void:
 	var w: float = _mosaic_strip.size.x
-	var gap: float = 10.0
-	var tile_w: float = minf(58.0, (w - gap * 6.0) / 7.0)
+	var gap: float = 8.0
+	var tile_w: float = minf(52.0, (w - gap * 6.0) / 7.0)
 	var start_x: float = (w - (tile_w * 7.0 + gap * 6.0)) * 0.5
 	var today_idx: int = GameState.get_today_weekday_index()
 	var pulse: float = 0.5 + 0.5 * sin(_time_acc * 4.5)
@@ -665,24 +884,20 @@ func _draw_weekly_mosaic_strip() -> void:
 			var pals: Array = ["jade", "amber", "amethyst", "ruby", "sapphire", "jade", "amber"]
 			PieceLibrary.draw_relic_tile(_mosaic_strip, r, str(pals[i]), i, 1.0, 0.45 + 0.45 * pulse)
 		else:
-			var rim: Color = td["border_gold"] if i == today_idx else td["border_stone"]
-			if bool(td.get("clay", false)):
-				ClayArt.round_rect(_mosaic_strip, r, rim, 14.0)
-				ClayArt.round_rect(_mosaic_strip, r.grow(-3.0 if i == today_idx else -1.5), td["card_dark"], 12.0)
-			else:
-				_mosaic_strip.draw_rect(r, td["card_dark"], true)
-				_mosaic_strip.draw_rect(r, rim, false, 2.0 if i == today_idx else 1.2)
-			PieceLibrary.draw_rune_glyph(_mosaic_strip, r.get_center(), 9.0, i, Color(0.95, 0.93, 0.88, 0.20))
+			var rim: Color = Color("#2DD4BF") if i == today_idx else td["border_stone"]
+			ClayArt.round_rect(_mosaic_strip, r, rim, 9.0)
+			ClayArt.round_rect(_mosaic_strip, r.grow(-2.5 if i == today_idx else -1.5), td["card_dark"], 7.5)
+			PieceLibrary.draw_rune_glyph(_mosaic_strip, r.get_center(), 8.5, i, Color(0.95, 0.93, 0.88, 0.22))
 
 		if font != null:
-			var day_col: Color = td["gold_light"] if (lit or i == today_idx) else td["text_dim"]
+			var day_col: Color = Color("#5EEAD4") if i == today_idx else (td["gold_light"] if lit else td["text_dim"])
 			_mosaic_strip.draw_string(
 				font,
-				Vector2(x, tile_w + 26.0),
+				Vector2(x - 3.0, tile_w + 21.0),
 				str((DAY_LETTERS if ThemeManager.lang == "tr" else DAY_LETTERS_EN)[i]),
 				HORIZONTAL_ALIGNMENT_CENTER,
-				tile_w,
-				18,
+				tile_w + 6.0,
+				14,
 				day_col
 			)
 

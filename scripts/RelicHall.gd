@@ -12,10 +12,16 @@ static func make(hall: Hall, height: float, content: Control) -> MarginContainer
 	for side in ["top", "bottom"]:
 		frame.add_theme_constant_override("margin_" + side, 14)
 	var surface := StyleBoxFlat.new()
-	surface.bg_color = [Color("#173e3d"), Color("#183735"), Color("#253345")][hall]
-	surface.set_corner_radius_all(20)
-	surface.set_border_width_all(2)
-	surface.border_color = Color("#bf9c58")
+	surface.bg_color = [Color("#122A38"), Color("#152E36"), Color("#1B283C")][hall]
+	surface.set_corner_radius_all(14)
+	surface.border_width_left = 2
+	surface.border_width_right = 2
+	surface.border_width_top = 2
+	surface.border_width_bottom = 4
+	surface.border_color = Color("#C9A45B")
+	surface.shadow_color = Color(0.0, 0.0, 0.0, 0.35)
+	surface.shadow_size = 6
+	surface.shadow_offset = Vector2(0, 3)
 	frame.draw.connect(func() -> void:
 		frame.draw_style_box(surface, Rect2(Vector2.ZERO, frame.size))
 		var edge := minf(frame.size.y * 1.18, frame.size.x * 0.43)

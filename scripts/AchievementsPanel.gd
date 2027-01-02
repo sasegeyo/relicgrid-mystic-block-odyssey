@@ -3,6 +3,9 @@ extends Control
 
 signal closed
 
+var _scroll: ScrollContainer = null
+var _saved_scroll_y: int = 0
+
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -23,10 +26,21 @@ func _close() -> void:
 
 
 func _rebuild() -> void:
+	if is_instance_valid(_scroll):
+		_saved_scroll_y = _scroll.scroll_vertical
 	for ch in get_children():
 		remove_child(ch)
 		ch.queue_free()
 	_build_ui()
+	if _saved_scroll_y > 0:
+		_restore_scroll.call_deferred(_saved_scroll_y)
+
+
+func _restore_scroll(y: int) -> void:
+	await get_tree().process_frame
+	await get_tree().process_frame
+	if is_instance_valid(_scroll):
+		ThemeManager.sync_touch_scroll(_scroll, y)
 
 
 func _build_ui() -> void:
@@ -85,6 +99,7 @@ func _build_ui() -> void:
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	ThemeManager.enable_touch_scroll(scroll)
+	_scroll = scroll
 	vb.add_child(scroll)
 
 	var list_vb := VBoxContainer.new()
@@ -166,15 +181,16 @@ func _make_ach_row(ach: Dictionary) -> PanelContainer:
 	elif ready:
 		var claim_btn := ThemeManager.make_button("+%d" % int(ach["coins"]), 18, "amber_solid", 12, "coin")
 		claim_btn.custom_minimum_size = Vector2(126, 52)
-		claim_btn.pressed.connect(func() -> void:
+		var do_claim := func() -> void:
 			if ThemeManager.was_recent_scroll_drag():
 				return
 			if GameState.claim_achievement(aid) > 0:
 				AudioManager.play_purchase()
-				ThemeManager.spawn_flying_coins(claim_btn.global_position + claim_btn.size * 0.5, Vector2(96.0, 56.0), 5)
+				ThemeManager.spawn_flying_coins(card.global_position + card.size * 0.5, Vector2(96.0, 56.0), 5)
 				_rebuild()
-		)
+		claim_btn.pressed.connect(do_claim)
 		hb.add_child(claim_btn)
+		ThemeManager.bind_card_tap(card, do_claim)
 	else:
 		var rew_lbl := ThemeManager.make_label("+%d" % int(ach["coins"]), 17, "gold_light", true)
 		rew_lbl.custom_minimum_size = Vector2(72, 0)

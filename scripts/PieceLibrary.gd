@@ -510,46 +510,66 @@ static func _draw_plump_tile(canvas: CanvasItem, rect: Rect2, pal: Dictionary, p
 	_draw_tile_center(canvas, body.get_center() + Vector2(0, sz * 0.03), sz, pal, palette_id, rune_id, alpha, is_special_rune)
 
 
-## Stil 2 "Mücevher": kesik kenarlı taş. Üst ve sol kenar aydınlık, sağ ve alt kenar gölgeli,
-## ortada hafif parlak düz yüzey. Küçük boyutta da net okunur.
+## Stil 2 "Mücevher": yuvarlatılmış kesme değerli taş. Yuvarlak yuvalara tam oturur,
+## canlı alt derinlik, iç parlaklık, cam parlama şeridi ve net ayırıcı kontur içerir.
 static func _draw_faceted_tile(canvas: CanvasItem, rect: Rect2, pal: Dictionary, palette_id: String, rune_id: int, alpha: float, gold_pulse: float, is_special_rune: bool) -> void:
 	var sz: float = rect.size.x
-	var r: Rect2 = rect.grow(-0.5)
+	var r: Rect2 = rect.grow(-0.6)
 	var c_fill: Color = pal["fill"]
 	var a: float = alpha
 	if r.size.x <= 4.0 or r.size.y <= 4.0:
 		canvas.draw_rect(rect, Color(c_fill.r, c_fill.g, c_fill.b, a), true)
 		return
-	var e: float = minf(clampf(sz * 0.16, 1.5, 9.0), minf(r.size.x, r.size.y) * 0.35)
+	var rad: float = clampf(sz * 0.19, 2.0, 12.0)
 	var c_hi: Color = (pal["highlight"] as Color)
 	var c_sh: Color = (pal["shadow"] as Color)
-	var tl: Vector2 = r.position
-	var tr: Vector2 = r.position + Vector2(r.size.x, 0)
-	var bl: Vector2 = r.position + Vector2(0, r.size.y)
-	var br: Vector2 = r.end
-	var itl: Vector2 = tl + Vector2(e, e)
-	var itr: Vector2 = tr + Vector2(-e, e)
-	var ibl: Vector2 = bl + Vector2(e, -e)
-	var ibr: Vector2 = br + Vector2(-e, -e)
-	# Kenar yüzeyleri
-	canvas.draw_colored_polygon(PackedVector2Array([tl, tr, itr, itl]), Color(c_hi.r, c_hi.g, c_hi.b, a))
-	canvas.draw_colored_polygon(PackedVector2Array([tl, itl, ibl, bl]), Color(c_fill.lerp(c_hi, 0.45), a))
-	canvas.draw_colored_polygon(PackedVector2Array([tr, br, ibr, itr]), Color(c_fill.lerp(c_sh, 0.45), a))
-	canvas.draw_colored_polygon(PackedVector2Array([bl, ibl, ibr, br]), Color(c_sh.r, c_sh.g, c_sh.b, a))
-	# Ön yüz
-	var face := Rect2(itl, ibr - itl)
-	canvas.draw_rect(face, Color(c_fill.r, c_fill.g, c_fill.b, a), true)
-	# Ön yüzde üstten yumuşak cam/kristal parlama + üst-sol köşe parıltı noktası
-	canvas.draw_rect(Rect2(face.position, Vector2(face.size.x, face.size.y * 0.32)), Color(1, 1, 1, 0.16 * a), true)
-	if sz >= 20.0:
-		var glint_r: float = maxf(1.4, sz * 0.055)
-		canvas.draw_circle(itl + Vector2(glint_r * 1.35, glint_r * 1.25), glint_r, Color(1, 1, 1, 0.55 * a))
-	canvas.draw_rect(Rect2(ibl - Vector2(0, e * 0.48), Vector2(face.size.x, e * 0.48)), Color(0.09, 0.04, 0.17, 0.13 * a))
-	# İnce koyu dış çizgi: taşlar birbirinden ayrılsın
-	canvas.draw_rect(r, Color(c_sh.r * 0.7, c_sh.g * 0.7, c_sh.b * 0.7, 0.62 * a), false, 1.0)
+	var lip: float = clampf(sz * 0.10, 1.8, 5.5)
+
+	# 1) Alt koyu 3B taş tabanı (hacim ve derinlik)
+	_round_rect(canvas, r, Color(c_sh.darkened(0.22), a), rad)
+
+	# 2) Ana yuvarlatılmış gövde (alt dudak üstünde)
+	var body := Rect2(r.position, Vector2(r.size.x, r.size.y - lip * 0.65))
+	_round_rect(canvas, body, Color(c_fill.r, c_fill.g, c_fill.b, a), rad)
+
+	# 3) Üst parlak yontu kenarı
+	var bevel_inset: float = clampf(sz * 0.11, 1.5, 6.5)
+	var top_rim := Rect2(body.position + Vector2(1.5, 1.2), Vector2(body.size.x - 3.0, body.size.y * 0.44))
+	_round_rect(canvas, top_rim, Color(c_hi.r, c_hi.g, c_hi.b, 0.46 * a), maxf(1.5, rad - 1.5))
+
+	# 4) Kesme iç yüz (mücevher kalbi)
+	var face := body.grow(-bevel_inset)
+	if face.size.x > 4.0 and face.size.y > 4.0:
+		var inner_rad: float = maxf(1.5, rad * 0.62)
+		_round_rect(canvas, face, Color(c_fill.lerp(c_hi, 0.14), a), inner_rad)
+		# Üst cam parlama bandı
+		var gloss := Rect2(face.position + Vector2(1.0, 1.0), Vector2(face.size.x - 2.0, face.size.y * 0.36))
+		_round_rect(canvas, gloss, Color(1.0, 1.0, 1.0, 0.24 * a), maxf(1.0, inner_rad * 0.7))
+		# Alt ince gölge yansıması
+		var shade := Rect2(Vector2(face.position.x + 1.0, face.end.y - face.size.y * 0.22), Vector2(face.size.x - 2.0, face.size.y * 0.22))
+		_round_rect(canvas, shade, Color(c_sh.r, c_sh.g, c_sh.b, 0.26 * a), maxf(1.0, inner_rad * 0.6))
+		# Köşe parıltı noktası
+		if sz >= 20.0:
+			var glint_r: float = maxf(1.5, sz * 0.055)
+			canvas.draw_circle(face.position + Vector2(glint_r * 1.45, glint_r * 1.35), glint_r, Color(1.0, 1.0, 1.0, 0.68 * a))
+
+	# 5) İnce keskin dış çerçeve (bitişik taşları net ayırır)
+	if _cached_border_sb == null:
+		_cached_border_sb = StyleBoxFlat.new()
+		_cached_border_sb.draw_center = false
+		_cached_border_sb.anti_aliasing = true
+	_cached_border_sb.set_border_width_all(1)
+	_cached_border_sb.border_color = Color(c_sh.r * 0.65, c_sh.g * 0.65, c_sh.b * 0.65, 0.58 * a)
+	_cached_border_sb.set_corner_radius_all(int(rad))
+	_cached_border_sb.draw(canvas.get_canvas_item(), r)
+
 	if gold_pulse > 0.3 or is_special_rune:
-		canvas.draw_rect(r.grow(-1.0), Color(1.0, 0.86, 0.35, a * (0.95 if is_special_rune else gold_pulse)), false, 2.0)
-	_draw_tile_center(canvas, face.get_center(), sz, pal, palette_id, rune_id, alpha, is_special_rune)
+		_cached_border_sb.set_border_width_all(2)
+		_cached_border_sb.border_color = Color(1.0, 0.88, 0.38, a * (0.95 if is_special_rune else gold_pulse))
+		_cached_border_sb.set_corner_radius_all(int(rad))
+		_cached_border_sb.draw(canvas.get_canvas_item(), r.grow(-1.0))
+
+	_draw_tile_center(canvas, body.get_center(), sz, pal, palette_id, rune_id, alpha, is_special_rune)
 
 
 ## Stil 3 "Kristal": yarı saydam cam yüzey, çapraz ışık kırılması ve parlak kenar.

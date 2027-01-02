@@ -9,8 +9,11 @@ var SETTINGS_PATH: String = SavePaths.p("user://settings.cfg")
 const POOL_CHANNELS: int = 8
 const SFX_BUS_NAME: String = "SFX"
 const MUSIC_BUS_NAME: String = "Music"
-const SFX_COOLDOWN_MS: int = 70
+const SFX_COOLDOWN_MS: int = 90
 const MAX_PITCH_SCALE: float = 1.25
+
+## Çakışmayı önleyen ses grupları: aynı grupta yeni/yüksek öncelikli ses eskisini temizler.
+const VOICE_GROUPS: Array[String] = ["ui", "drag", "board", "fanfare", "accent"]
 
 enum HapticStrength {
 	LIGHT = 0,
@@ -41,6 +44,10 @@ var music_muted: bool = false
 var haptics_muted: bool = false
 
 var _players: Array[AudioStreamPlayer] = []
+var _group_players: Dictionary = {}
+var _group_priority: Dictionary = {}
+var _group_last_ms: Dictionary = {}
+var _drag_suppress_until_ms: int = 0
 var _music_player: AudioStreamPlayer = null
 var _next_channel: int = 0
 var _last_play_msec: Dictionary = {}
@@ -58,12 +65,16 @@ var _tray_deal_stream: AudioStream = null
 func _ready() -> void:
 	_load_settings()
 	_setup_audio_buses()
-	for i in range(POOL_CHANNELS):
-		var p := AudioStreamPlayer.new()
-		p.bus = SFX_BUS_NAME
-		p.volume_db = -3.0
-		add_child(p)
-		_players.append(p)
+	for g in VOICE_GROUPS:
+		var gp := AudioStreamPlayer.new()
+		gp.name = "Voice_" + g
+		gp.bus = SFX_BUS_NAME
+		gp.volume_db = -3.0
+		add_child(gp)
+		_group_players[g] = gp
+		_group_priority[g] = 0
+		_group_last_ms[g] = -9999
+		_players.append(gp)
 	_load_sfx_assets()
 	_build_micro_sfx()
 	_setup_music_player()
@@ -230,30 +241,30 @@ func trigger_haptic(strength: int) -> void:
 
 
 func play_ui_click() -> void:
-	_play_stream(ui_click, randf_range(0.96, 1.04), -1.0)
+	_play_stream(ui_click, randf_range(0.96, 1.04), -1.0, "ui_click", 95, "ui", 1)
 	trigger_haptic(HapticStrength.LIGHT)
 
 
 func play_purchase() -> void:
-	_play_stream(purchase, 1.0, -2.0)
+	_play_stream(purchase, 1.0, -2.0, "purchase", 130, "ui", 3)
 	trigger_haptic(HapticStrength.MEDIUM)
 
 
 func play_pickup() -> void:
 	if not block_sfx_muted:
-		_play_stream(pickup, randf_range(0.97, 1.03), -2.0)
+		_play_stream(pickup, randf_range(0.97, 1.03), -2.0, "pickup", 80, "drag", 2)
 	trigger_haptic(HapticStrength.LIGHT)
 
 
 func play_place() -> void:
 	if not block_sfx_muted:
-		_play_stream(place, randf_range(0.96, 1.04), -1.5)
+		_play_stream(place, randf_range(0.96, 1.04), -1.5, "place", 75, "board", 1)
 	trigger_haptic(HapticStrength.LIGHT)
 
 
 func play_invalid() -> void:
 	if not block_sfx_muted:
-		_play_stream(invalid, 1.0, -2.0)
+		_play_stream(invalid, 1.0, -2.0, "invalid", 140, "ui", 2)
 	trigger_haptic(HapticStrength.LIGHT)
 
 
@@ -269,43 +280,43 @@ const COMBO_SCALE_PITCHES: Array[float] = [
 
 
 func play_fever_activate() -> void:
-	_play_stream(_fever_stream if _fever_stream != null else combo_clear, 1.0, -1.5, "fever_activate", 180)
+	_play_stream(_fever_stream if _fever_stream != null else combo_clear, 1.0, -1.5, "fever_activate", 240, "fanfare", 4)
 	_trigger_combo_haptic(3)
 
 
 func play_record_zone() -> void:
-	_play_stream(_record_zone_stream if _record_zone_stream != null else rescue, 1.0, -2.5, "record_zone", 200)
+	_play_stream(_record_zone_stream if _record_zone_stream != null else rescue, 1.0, -2.5, "record_zone", 260, "fanfare", 2)
 	trigger_haptic(HapticStrength.MEDIUM)
 
 
 func play_gem_collect() -> void:
-	_play_stream(_gem_stream if _gem_stream != null else purchase, randf_range(0.98, 1.04), -2.5, "gem_collect", 75)
+	_play_stream(_gem_stream if _gem_stream != null else purchase, randf_range(0.98, 1.04), -2.5, "gem_collect", 140, "accent", 2)
 	trigger_haptic(HapticStrength.LIGHT)
 
 
 func play_star_earn(star_idx: int = 0) -> void:
 	var pitches: Array[float] = [1.000, 1.122, 1.250]
 	var p: float = pitches[clampi(star_idx, 0, pitches.size() - 1)]
-	_play_stream(_star_stream if _star_stream != null else combo_clear, p, -1.5, "star_earn_%d" % star_idx, 60)
+	_play_stream(_star_stream if _star_stream != null else combo_clear, p, -1.5, "star_earn_%d" % star_idx, 110, "fanfare", 1)
 	trigger_haptic(HapticStrength.MEDIUM)
 
 
 func play_snap_tick(will_clear: bool = false) -> void:
 	if will_clear:
 		if not block_sfx_muted:
-			_play_stream(_snap_clear_stream, randf_range(0.98, 1.04), -6.5, "snap_clear", 45)
+			_play_stream(_snap_clear_stream, randf_range(0.98, 1.04), -6.5, "snap_clear", 75, "drag", 2)
 		if not haptics_muted and OS.has_feature("mobile"):
 			Input.vibrate_handheld(10, 0.38)
 	else:
 		if not block_sfx_muted:
-			_play_stream(_snap_tick_stream, randf_range(0.95, 1.05), -9.0, "snap_tick", 38)
+			_play_stream(_snap_tick_stream, randf_range(0.95, 1.05), -9.0, "snap_tick", 65, "drag", 1)
 		if not haptics_muted and OS.has_feature("mobile"):
 			Input.vibrate_handheld(7, 0.22)
 
 
 func play_tray_deal() -> void:
 	if not block_sfx_muted:
-		_play_stream(_tray_deal_stream, randf_range(0.97, 1.03), -6.0, "tray_deal", 90)
+		_play_stream(_tray_deal_stream, randf_range(0.97, 1.03), -6.5, "tray_deal", 160, "drag", 1)
 
 
 func play_line_clear(combo: int = 1, lines_count: int = 1) -> void:
@@ -315,10 +326,9 @@ func play_line_clear(combo: int = 1, lines_count: int = 1) -> void:
 		var scale_idx: int = mini(c - 1, COMBO_SCALE_PITCHES.size() - 1)
 		var note_pitch: float = COMBO_SCALE_PITCHES[scale_idx]
 		if c >= 2 and combo_clear != null:
-			# Gerçek müzikal basamaklarla yükselen kombo merdiveni (maks 1.25)
-			_play_stream(combo_clear, note_pitch, -1.5)
+			_play_stream(combo_clear, note_pitch, -1.5, "line_clear", 100, "board", 4)
 		else:
-			_play_stream(clear, note_pitch, -1.5)
+			_play_stream(clear, note_pitch, -1.5, "line_clear", 100, "board", 4)
 	_trigger_combo_haptic(maxi(c, lc))
 
 
@@ -327,43 +337,43 @@ func _trigger_combo_haptic(combo: int) -> void:
 
 
 func play_all_clear() -> void:
-	_play_stream(all_clear, 1.0, -2.0)
+	_play_stream(all_clear, 1.0, -2.0, "all_clear", 220, "board", 6)
 	trigger_haptic(HapticStrength.HEAVY)
 
 
 func play_ice_crack() -> void:
-	_play_stream(ice_crack, 1.0, -3.0)
+	_play_stream(ice_crack, 1.0, -3.0, "ice_crack", 110, "board", 2)
 	trigger_haptic(HapticStrength.MEDIUM)
 
 
 func play_bomb_tick(remaining: int = 3) -> void:
 	var pitch: float = 1.0 + float(clampi(3 - remaining, 0, 2)) * 0.10
-	_play_stream(bomb_tick, pitch, -3.0)
+	_play_stream(bomb_tick, pitch, -3.0, "bomb_tick", 140, "accent", 1)
 	trigger_haptic(HapticStrength.LIGHT)
 
 
 func play_bomb_explode() -> void:
-	_play_stream(bomb_explode, 1.0, -2.0)
+	_play_stream(bomb_explode, 1.0, -2.0, "bomb_explode", 180, "board", 5)
 	trigger_haptic(HapticStrength.HEAVY)
 
 
 func play_booster() -> void:
-	_play_stream(booster, 1.0, -3.0)
+	_play_stream(booster, 1.0, -3.0, "booster", 140, "board", 3)
 	trigger_haptic(HapticStrength.MEDIUM)
 
 
 func play_rescue() -> void:
-	_play_stream(rescue, 1.0, -2.5)
+	_play_stream(rescue, 1.0, -2.5, "rescue", 220, "fanfare", 3)
 	trigger_haptic(HapticStrength.MEDIUM)
 
 
 func play_new_best() -> void:
-	_play_stream(new_best, 1.0, -2.0)
+	_play_stream(new_best, 1.0, -2.0, "new_best", 300, "fanfare", 5)
 	trigger_haptic(HapticStrength.HEAVY)
 
 
 func play_game_over() -> void:
-	_play_stream(game_over, 1.0, -2.0)
+	_play_stream(game_over, 1.0, -2.0, "game_over", 300, "fanfare", 6)
 	trigger_haptic(HapticStrength.HEAVY)
 
 
@@ -384,21 +394,52 @@ func play_sfx(sfx_name: String) -> void:
 		_: play_ui_click()
 
 
-func _play_stream(stream: AudioStream, pitch_scale: float, vol_offset_db: float, cooldown_key: String = "", cooldown_ms: int = SFX_COOLDOWN_MS) -> void:
+func _play_stream(
+	stream: AudioStream,
+	pitch_scale: float,
+	vol_offset_db: float,
+	cooldown_key: String = "",
+	cooldown_ms: int = SFX_COOLDOWN_MS,
+	group: String = "ui",
+	priority: int = 1
+) -> void:
 	if sound_muted or stream == null:
 		return
 	if DisplayServer.get_name() == "headless":
 		return
-	if _players.is_empty():
+	var p: AudioStreamPlayer = _group_players.get(group, null)
+	if p == null:
 		return
-	# Aynı ses için bekleme süresi (cooldown): sert stop() tıkırtısı olmadan yığılmayı engeller
-	var sid: Variant = cooldown_key if cooldown_key != "" else stream.get_instance_id()
 	var now_ms: int = Time.get_ticks_msec()
-	if now_ms - int(_last_play_msec.get(sid, -999)) < cooldown_ms:
+	# Tahta patlaması / kutlama sırasında sürükleme veya tepsi tıkırtısı üstüne binmesin
+	if group == "drag" and now_ms < _drag_suppress_until_ms:
 		return
+	# Aynı ses anahtarı için bekleme süresi
+	var sid: Variant = cooldown_key if cooldown_key != "" else stream.get_instance_id()
+	if now_ms - int(_last_play_msec.get(sid, -9999)) < cooldown_ms:
+		return
+	# Aynı grupta daha yüksek öncelikli ses çalıyorsa düşük öncelikli ses onu kesmesin
+	var prev_prio: int = int(_group_priority.get(group, 0))
+	var prev_ms: int = int(_group_last_ms.get(group, -9999))
+	if p.playing and priority < prev_prio and (now_ms - prev_ms) < 420:
+		return
+	# Büyük olaylarda sürükleme kanalını sustur ki iki ses üst üste binmesin
+	if group == "board" and priority >= 3:
+		_drag_suppress_until_ms = now_ms + 180
+		var drag_p: AudioStreamPlayer = _group_players.get("drag", null)
+		if drag_p != null and drag_p.playing:
+			drag_p.stop()
+	elif group == "fanfare" and priority >= 3:
+		_drag_suppress_until_ms = now_ms + 220
+		var drag_p2: AudioStreamPlayer = _group_players.get("drag", null)
+		if drag_p2 != null and drag_p2.playing:
+			drag_p2.stop()
+
 	_last_play_msec[sid] = now_ms
-	var p: AudioStreamPlayer = _players[_next_channel]
-	_next_channel = (_next_channel + 1) % _players.size()
+	_group_priority[group] = priority
+	_group_last_ms[group] = now_ms
+	if p.playing:
+		p.stop()
 	p.stream = stream
 	p.pitch_scale = clampf(pitch_scale, 0.5, MAX_PITCH_SCALE)
 	p.volume_db = -8.5 + vol_offset_db

@@ -88,19 +88,24 @@ func _build_ui() -> void:
 	else:
 		_claim_btn = ThemeManager.make_button("ÖDÜLÜ AL", 28, "amber_solid", 18, "gift")
 		_claim_btn.custom_minimum_size = Vector2(0, 82)
-		_claim_btn.pressed.connect(func() -> void:
-			var res: Dictionary = GameState.claim_daily_login()
-			if not res.is_empty():
-				AudioManager.play_purchase()
-				if int(res.get("coins", 0)) > 0:
-					ThemeManager.spawn_flying_coins(_claim_btn.global_position + _claim_btn.size * 0.5, Vector2(96.0, 56.0), 6)
-				_claimed_today = true
-				for ch in get_children():
-					remove_child(ch)
-					ch.queue_free()
-				_build_ui()
-		)
+		_claim_btn.pressed.connect(_claim_today.bind(_claim_btn))
 	vb.add_child(_claim_btn)
+
+
+func _claim_today(origin_ctrl: Control = null) -> void:
+	if _claimed_today:
+		return
+	var res: Dictionary = GameState.claim_daily_login()
+	if not res.is_empty():
+		AudioManager.play_purchase()
+		var src: Control = origin_ctrl if is_instance_valid(origin_ctrl) else _claim_btn
+		if int(res.get("coins", 0)) > 0 and is_instance_valid(src):
+			ThemeManager.spawn_flying_coins(src.global_position + src.size * 0.5, Vector2(96.0, 56.0), 6)
+		_claimed_today = true
+		for ch in get_children():
+			remove_child(ch)
+			ch.queue_free()
+		_build_ui()
 
 
 func _make_day_card(day_idx: int, cur_idx: int) -> PanelContainer:
@@ -136,6 +141,8 @@ func _make_day_card(day_idx: int, cur_idx: int) -> PanelContainer:
 
 	vb.add_child(ThemeManager.make_label(str(rew["label"]), 18, "gold_light" if is_today else "text_main", true))
 	card.add_child(vb)
+	if is_today:
+		ThemeManager.bind_card_tap(card, _claim_today.bind(card))
 	return card
 
 
@@ -171,4 +178,6 @@ func _make_day7_card(cur_idx: int) -> PanelContainer:
 
 	if is_past:
 		hb.add_child(ThemeManager.make_icon("check", 34, Color("#4ADE80")))
+	if is_today:
+		ThemeManager.bind_card_tap(card, _claim_today.bind(card))
 	return card

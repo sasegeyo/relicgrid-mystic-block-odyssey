@@ -157,7 +157,23 @@ func _build_member_view() -> void:
 		cb.disabled = not ready
 		cb.pressed.connect(_claim_chest.bind(i))
 		row.add_child(cb)
-		cvb.add_child(row)
+		if ready:
+			var row_card := PanelContainer.new()
+			var rsb := StyleBoxFlat.new()
+			rsb.bg_color = Color(0.16, 0.28, 0.22, 0.45)
+			rsb.border_color = Color("#F5C443")
+			rsb.set_border_width_all(2)
+			rsb.set_corner_radius_all(12)
+			rsb.content_margin_left = 8
+			rsb.content_margin_right = 8
+			rsb.content_margin_top = 6
+			rsb.content_margin_bottom = 6
+			row_card.add_theme_stylebox_override("panel", rsb)
+			row_card.add_child(row)
+			ThemeManager.bind_card_tap(row_card, _claim_chest.bind(i))
+			cvb.add_child(row_card)
+		else:
+			cvb.add_child(row)
 	chest_card.add_child(cvb)
 	_main_vbox.add_child(chest_card)
 
